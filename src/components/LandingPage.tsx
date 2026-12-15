@@ -290,16 +290,6 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
       {/* Hero Section */}
       <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-12 sm:pt-20 pb-16 sm:pb-24">
         <div className="max-w-3xl mx-auto text-center space-y-6">
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-secondary border border-border text-xs font-semibold text-foreground shadow-xs"
-          >
-            <Sparkles size={13} className="text-primary" aria-hidden="true" />
-            <span>Introducing Flow Card &amp; Real-Time Insights</span>
-          </motion.div>
-
           <motion.h1
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -446,11 +436,10 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
                   key={t.name}
                   type="button"
                   onClick={() => setActiveThemeIdx(i)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                    activeThemeIdx === i
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${activeThemeIdx === i
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   {t.name}
                 </button>
@@ -682,9 +671,8 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
                   <span>{faq.question}</span>
                   <ChevronDown
                     size={16}
-                    className={`text-muted-foreground shrink-0 transition-transform duration-200 ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
+                    className={`text-muted-foreground shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''
+                      }`}
                     aria-hidden="true"
                   />
                 </button>
@@ -854,9 +842,8 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
                                     setDemoSlideIdx(idx);
                                     setIsDemoPlaying(false);
                                   }}
-                                  className={`h-2 rounded-full transition-all ${
-                                    demoSlideIdx === idx ? 'w-7 bg-primary' : 'w-2 bg-secondary'
-                                  }`}
+                                  className={`h-2 rounded-full transition-all ${demoSlideIdx === idx ? 'w-7 bg-primary' : 'w-2 bg-secondary'
+                                    }`}
                                   aria-label={`Go to step ${idx + 1}`}
                                 />
                               ))}
