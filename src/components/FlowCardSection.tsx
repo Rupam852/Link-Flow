@@ -243,9 +243,12 @@ export default function FlowCardSection({
   useEffect(() => {
     if (!qrCanvasEl) return;
     QRCode.toCanvas(qrCanvasEl, qrTargetUrl, {
-      width: 180,
+      width: 160,
       margin: 1,
       color: { dark: '#0f172a', light: '#ffffff' },
+    }).then(() => {
+      qrCanvasEl.style.width = '100%';
+      qrCanvasEl.style.height = '100%';
     });
   }, [qrCanvasEl, qrTargetUrl]);
 
@@ -343,47 +346,49 @@ export default function FlowCardSection({
     }
 
     // FRONT SIDE: Only user details + QR scanner
-    const padX = 76;
-    const padY = 76;
+    const padX = 72;
+    const padY = 68;
 
     // Name
     ctx.fillStyle = activeTheme.text;
-    ctx.font = 'bold 52px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 50px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(resolvedName, padX, padY);
+    ctx.fillText(resolvedName, padX, padY, W - padX * 2);
 
     // Role / Company
     const subtitle = [card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ');
     if (subtitle) {
       ctx.fillStyle = activeTheme.accent;
       ctx.font = '600 26px system-ui, -apple-system, sans-serif';
-      ctx.fillText(subtitle, padX, padY + 68);
+      ctx.fillText(subtitle, padX, padY + 66, W - padX * 2);
     }
 
-    // Bottom-left Contact Details
+    // Bottom-right QR Scanner Box (compact & proportional)
+    const qrSize = 175;
+    const qrPad = 14;
+    const boxSize = qrSize + qrPad * 2;
+    const boxX = W - padX - boxSize;
+    const boxY = H - padY - boxSize;
+
+    // Bottom-left Contact Details (with safe maxWidth so it never touches QR)
     const details: string[] = [];
     if (card.phone?.trim()) details.push(card.phone.trim());
     if (card.email?.trim()) details.push(card.email.trim());
     details.push(resolvedWebsite);
 
+    const maxDetailWidth = boxX - padX - 36;
     ctx.fillStyle = activeTheme.muted;
-    ctx.font = '500 24px system-ui, -apple-system, sans-serif';
-    const startY = H - padY - details.length * 40;
+    ctx.font = '500 23px system-ui, -apple-system, sans-serif';
+    const lineHeight = 38;
+    const startY = H - padY - details.length * lineHeight + 6;
     details.forEach((line, idx) => {
-      ctx.fillText(line, padX, startY + idx * 40);
+      ctx.fillText(line, padX, startY + idx * lineHeight, maxDetailWidth);
     });
-
-    // Bottom-right QR Scanner Box
-    const qrSize = 230;
-    const qrPad = 16;
-    const boxSize = qrSize + qrPad * 2;
-    const boxX = W - padX - boxSize;
-    const boxY = H - padY - boxSize;
 
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxSize, boxSize, 24);
+    ctx.roundRect(boxX, boxY, boxSize, boxSize, 20);
     ctx.fill();
 
     const qrCanvas = document.createElement('canvas');
@@ -606,35 +611,35 @@ export default function FlowCardSection({
                   {resolvedName}
                 </h3>
                 {(card.role?.trim() || card.company?.trim()) && (
-                  <p className="text-xs sm:text-sm font-semibold truncate mt-0.5" style={{ color: activeTheme.accent }}>
+                  <p className="text-xs sm:text-[13px] font-semibold truncate mt-0.5" style={{ color: activeTheme.accent }}>
                     {[card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ')}
                   </p>
                 )}
               </div>
 
-              <div className="flex items-end justify-between gap-3">
-                <div className="space-y-1 min-w-0 flex-1 text-[11px] sm:text-xs" style={{ color: activeTheme.muted }}>
+              <div className="flex items-end justify-between gap-4">
+                <div className="space-y-1.5 min-w-0 flex-1 text-[11px] leading-snug" style={{ color: activeTheme.muted }}>
                   {card.phone?.trim() && (
                     <p className="flex items-center gap-1.5 truncate">
-                      <Phone size={12} className="shrink-0" aria-hidden="true" />
+                      <Phone size={11} className="shrink-0" aria-hidden="true" />
                       <span className="truncate">{card.phone.trim()}</span>
                     </p>
                   )}
                   {card.email?.trim() && (
                     <p className="flex items-center gap-1.5 truncate">
-                      <Mail size={12} className="shrink-0" aria-hidden="true" />
+                      <Mail size={11} className="shrink-0" aria-hidden="true" />
                       <span className="truncate">{card.email.trim()}</span>
                     </p>
                   )}
                   <p className="flex items-center gap-1.5 truncate">
-                    <Globe size={12} className="shrink-0" aria-hidden="true" />
+                    <Globe size={11} className="shrink-0" aria-hidden="true" />
                     <span className="truncate">{resolvedWebsite}</span>
                   </p>
                 </div>
 
-                {/* QR Scanner Box */}
-                <div className="p-1.5 rounded-xl bg-white shadow-md shrink-0">
-                  <canvas ref={setQrCanvasEl} className="w-16 h-16 sm:w-20 sm:h-20 block rounded-lg" />
+                {/* Compact QR Scanner Box */}
+                <div className="w-[72px] h-[72px] sm:w-[82px] sm:h-[82px] p-1.5 rounded-xl bg-white shadow-md shrink-0 flex items-center justify-center">
+                  <canvas ref={setQrCanvasEl} className="w-full h-full block rounded-md" />
                 </div>
               </div>
             </div>
