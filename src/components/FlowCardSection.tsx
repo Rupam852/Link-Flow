@@ -16,9 +16,12 @@ import {
   Linkedin,
   Facebook,
   Instagram,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Button } from './ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 
 export type SocialPlatform = 'github' | 'linkedin' | 'facebook' | 'instagram' | 'x' | 'other';
 
@@ -351,6 +354,7 @@ export default function FlowCardSection({
   onChange,
 }: FlowCardSectionProps) {
   const [isFlipped, setIsFlipped] = useState(false);
+  const [patternMenuOpen, setPatternMenuOpen] = useState(false);
   const [qrCanvasEl, setQrCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -908,25 +912,76 @@ export default function FlowCardSection({
             <Sparkles size={12} className="text-primary" aria-hidden="true" />
             Back Side Pattern
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {BACK_PATTERNS.map((pat) => {
-              const selected = (card.backPattern || 'geometric') === pat.id;
-              return (
-                <button
-                  key={pat.id}
-                  type="button"
-                  onClick={() => updateField('backPattern', pat.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
-                    selected
-                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                      : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground'
-                  }`}
-                >
-                  {pat.name}
-                </button>
-              );
-            })}
-          </div>
+          {(() => {
+            const currentPattern =
+              BACK_PATTERNS.find((p) => p.id === (card.backPattern || 'geometric')) || BACK_PATTERNS[0];
+            return (
+              <Popover open={patternMenuOpen} onOpenChange={setPatternMenuOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Select back side pattern"
+                    aria-expanded={patternMenuOpen}
+                    className="w-full h-10 px-3 rounded-xl bg-background border border-border flex items-center justify-between gap-2 text-xs font-semibold text-foreground hover:border-primary/40 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-7 h-5 rounded-md border border-white/15 shrink-0 relative overflow-hidden"
+                        style={{ background: activeTheme.bg }}
+                      >
+                        <span
+                          className="absolute inset-0"
+                          style={getPatternCss(currentPattern.id, activeTheme.patternColor)}
+                        />
+                      </span>
+                      <span className="truncate">{currentPattern.name}</span>
+                    </span>
+                    <ChevronDown
+                      size={15}
+                      className={`text-muted-foreground shrink-0 transition-transform duration-200 ${
+                        patternMenuOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-64 p-1.5 max-h-64 overflow-y-auto space-y-0.5">
+                  {BACK_PATTERNS.map((pat) => {
+                    const selected = currentPattern.id === pat.id;
+                    return (
+                      <button
+                        key={pat.id}
+                        type="button"
+                        onClick={() => {
+                          updateField('backPattern', pat.id);
+                          setPatternMenuOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                          selected
+                            ? 'bg-primary/10 text-primary'
+                            : 'text-foreground hover:bg-accent'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="w-7 h-5 rounded-md border border-white/15 shrink-0 relative overflow-hidden"
+                            style={{ background: activeTheme.bg }}
+                          >
+                            <span
+                              className="absolute inset-0"
+                              style={getPatternCss(pat.id, activeTheme.patternColor)}
+                            />
+                          </span>
+                          <span className="truncate">{pat.name}</span>
+                        </span>
+                        {selected && <Check size={14} className="text-primary shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </PopoverContent>
+              </Popover>
+            );
+          })()}
         </div>
       </div>
 
