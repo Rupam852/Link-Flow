@@ -199,6 +199,16 @@ const profileSchema = new mongoose.Schema({
     title: { type: String, default: '' },
     description: { type: String, default: '' },
   },
+  flowCard: {
+    fullName: { type: String, default: '' },
+    role: { type: String, default: '' },
+    company: { type: String, default: '' },
+    phone: { type: String, default: '' },
+    email: { type: String, default: '' },
+    website: { type: String, default: '' },
+    cardTheme: { type: String, default: 'obsidian' },
+    backPattern: { type: String, default: 'geometric' },
+  },
   links: [linkSchema],
 }, { strict: false });
 

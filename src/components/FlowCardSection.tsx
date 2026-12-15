@@ -1,0 +1,691 @@
+import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  CreditCard,
+  RotateCw,
+  Download,
+  FileText,
+  Phone,
+  Mail,
+  Globe,
+  Sparkles,
+} from 'lucide-react';
+import QRCode from 'qrcode';
+import { Button } from './ui/button';
+
+export interface FlowCardData {
+  fullName?: string;
+  role?: string;
+  company?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  cardTheme?: string;
+  backPattern?: string;
+}
+
+interface FlowCardSectionProps {
+  username: string;
+  displayName: string;
+  flowCard?: FlowCardData;
+  onChange: (updated: FlowCardData) => void;
+}
+
+const CARD_THEMES = [
+  {
+    id: 'obsidian',
+    name: 'Obsidian',
+    bg: 'linear-gradient(135deg, #09090b 0%, #18181b 55%, #27272a 100%)',
+    solid1: '#09090b',
+    solid2: '#27272a',
+    text: '#fafafa',
+    muted: '#a1a1aa',
+    accent: '#818cf8',
+    patternColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  {
+    id: 'indigo',
+    name: 'Midnight Indigo',
+    bg: 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #312e81 100%)',
+    solid1: '#0f172a',
+    solid2: '#312e81',
+    text: '#f8fafc',
+    muted: '#cbd5e1',
+    accent: '#38bdf8',
+    patternColor: 'rgba(129, 140, 248, 0.14)',
+  },
+  {
+    id: 'emerald',
+    name: 'Emerald Luxe',
+    bg: 'linear-gradient(135deg, #022c22 0%, #064e3b 55%, #065f46 100%)',
+    solid1: '#022c22',
+    solid2: '#065f46',
+    text: '#ecfdf5',
+    muted: '#a7f3d0',
+    accent: '#34d399',
+    patternColor: 'rgba(52, 211, 153, 0.14)',
+  },
+  {
+    id: 'rosegold',
+    name: 'Velvet Rose',
+    bg: 'linear-gradient(135deg, #1c0b14 0%, #4c0519 55%, #881337 100%)',
+    solid1: '#1c0b14',
+    solid2: '#881337',
+    text: '#fff1f2',
+    muted: '#fecdd3',
+    accent: '#fb7185',
+    patternColor: 'rgba(251, 113, 133, 0.14)',
+  },
+  {
+    id: 'pearl',
+    name: 'Pure Pearl',
+    bg: 'linear-gradient(135deg, #ffffff 0%, #f1f5f9 60%, #e2e8f0 100%)',
+    solid1: '#ffffff',
+    solid2: '#e2e8f0',
+    text: '#0f172a',
+    muted: '#475569',
+    accent: '#4f46e5',
+    patternColor: 'rgba(15, 23, 42, 0.08)',
+  },
+];
+
+const BACK_PATTERNS = [
+  { id: 'geometric', name: 'Geometric Grid' },
+  { id: 'diagonal', name: 'Diagonal Lines' },
+  { id: 'dots', name: 'Dot Matrix' },
+  { id: 'waves', name: 'Concentric Arcs' },
+  { id: 'circuit', name: 'Minimal Stripes' },
+] as const;
+
+function getPatternCss(patternId: string, color: string): React.CSSProperties {
+  switch (patternId) {
+    case 'diagonal':
+      return {
+        backgroundImage: `repeating-linear-gradient(45deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 14px)`,
+      };
+    case 'dots':
+      return {
+        backgroundImage: `radial-gradient(${color} 1.5px, transparent 1.5px)`,
+        backgroundSize: '16px 16px',
+      };
+    case 'waves':
+      return {
+        backgroundImage: `radial-gradient(circle at 50% 50%, transparent 18px, ${color} 19px, transparent 20px), radial-gradient(circle at 50% 50%, transparent 38px, ${color} 39px, transparent 40px)`,
+        backgroundSize: '80px 80px',
+      };
+    case 'circuit':
+      return {
+        backgroundImage: `repeating-linear-gradient(90deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 28px), repeating-linear-gradient(0deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 56px)`,
+      };
+    case 'geometric':
+    default:
+      return {
+        backgroundImage: `linear-gradient(to right, ${color} 1px, transparent 1px), linear-gradient(to bottom, ${color} 1px, transparent 1px)`,
+        backgroundSize: '24px 24px',
+      };
+  }
+}
+
+// Pure zero-dependency PDF 1.4 generator embedding baseline JPEG images (1 page per image)
+function buildPdfFromJpegs(
+  images: Array<{ dataUrl: string; width: number; height: number }>
+): Blob {
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  let offset = 0;
+  const offsets: number[] = [0];
+
+  const pushStr = (s: string) => {
+    const bytes = encoder.encode(s);
+    chunks.push(bytes);
+    offset += bytes.length;
+  };
+  const pushBytes = (b: Uint8Array) => {
+    chunks.push(b);
+    offset += b.length;
+  };
+
+  pushStr('%PDF-1.4\n');
+
+  const pageIds: number[] = [];
+  // Object layout:
+  // 1 = Catalog, 2 = Pages
+  // For each image i: imgObjId = 3 + i*3, contentObjId = 4 + i*3, pageObjId = 5 + i*3
+  const totalPages = images.length;
+  for (let i = 0; i < totalPages; i++) {
+    pageIds.push(5 + i * 3);
+  }
+
+  offsets[1] = offset;
+  pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+  offsets[2] = offset;
+  pushStr(`2 0 obj\n<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${totalPages} >>\nendobj\n`);
+
+  images.forEach((img, i) => {
+    const base64 = img.dataUrl.split(',')[1];
+    const binStr = atob(base64);
+    const jpegBytes = new Uint8Array(binStr.length);
+    for (let j = 0; j < binStr.length; j++) {
+      jpegBytes[j] = binStr.charCodeAt(j);
+    }
+
+    // Standard credit card size in PDF points (~85.6mm x 54mm -> 242.65pt x 153pt, scaled 2x for crisp viewing: 485 x 306)
+    const ptW = 485;
+    const ptH = 306;
+
+    const imgObjId = 3 + i * 3;
+    const contentObjId = 4 + i * 3;
+    const pageObjId = 5 + i * 3;
+
+    offsets[imgObjId] = offset;
+    pushStr(
+      `${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+    );
+    pushBytes(jpegBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    const streamContent = `q\n${ptW} 0 0 ${ptH} 0 0 cm\n/Im${i} Do\nQ\n`;
+    offsets[contentObjId] = offset;
+    pushStr(
+      `${contentObjId} 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}endstream\nendobj\n`
+    );
+
+    offsets[pageObjId] = offset;
+    pushStr(
+      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] /Resources << /XObject << /Im${i} ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
+    );
+  });
+
+  const xrefOffset = offset;
+  const maxObj = 2 + totalPages * 3;
+  pushStr(`xref\n0 ${maxObj + 1}\n`);
+  pushStr('0000000000 65535 f \n');
+  for (let id = 1; id <= maxObj; id++) {
+    pushStr(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size ${maxObj + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+  return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
+}
+
+export default function FlowCardSection({
+  username,
+  displayName,
+  flowCard,
+  onChange,
+}: FlowCardSectionProps) {
+  const [isFlipped, setIsFlipped] = useState(false);
+  const [qrCanvasEl, setQrCanvasEl] = useState<HTMLCanvasElement | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const card: FlowCardData = {
+    fullName: flowCard?.fullName ?? '',
+    role: flowCard?.role ?? '',
+    company: flowCard?.company ?? '',
+    phone: flowCard?.phone ?? '',
+    email: flowCard?.email ?? '',
+    website: flowCard?.website ?? '',
+    cardTheme: flowCard?.cardTheme || 'obsidian',
+    backPattern: flowCard?.backPattern || 'geometric',
+  };
+
+  const activeTheme = CARD_THEMES.find((t) => t.id === card.cardTheme) || CARD_THEMES[0];
+  const resolvedName = card.fullName?.trim() || displayName || username || 'Your Name';
+  const resolvedWebsite =
+    card.website?.trim() || `link-flow-program.vercel.app/${username || 'username'}`;
+  const qrTargetUrl = card.website?.trim()
+    ? /^https?:\/\//i.test(card.website.trim())
+      ? card.website.trim()
+      : `https://${card.website.trim()}`
+    : `${typeof window !== 'undefined' ? window.location.origin : 'https://link-flow-program.vercel.app'}/${username || ''}?src=qr`;
+
+  useEffect(() => {
+    if (!qrCanvasEl) return;
+    QRCode.toCanvas(qrCanvasEl, qrTargetUrl, {
+      width: 180,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+  }, [qrCanvasEl, qrTargetUrl]);
+
+  const drawCardCanvas = async (side: 'front' | 'back'): Promise<HTMLCanvasElement> => {
+    const W = 1270;
+    const H = 800;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d')!;
+
+    // Base gradient
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, activeTheme.solid1);
+    grad.addColorStop(1, activeTheme.solid2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle ambient glow
+    const glow = ctx.createRadialGradient(W * 0.85, H * 0.15, 20, W * 0.85, H * 0.15, 520);
+    glow.addColorStop(0, activeTheme.patternColor);
+    glow.addColorStop(1, 'transparent');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    if (side === 'back') {
+      ctx.save();
+      ctx.strokeStyle = activeTheme.patternColor;
+      ctx.fillStyle = activeTheme.patternColor;
+      ctx.lineWidth = 2;
+
+      if (card.backPattern === 'diagonal') {
+        for (let x = -H; x < W + H; x += 28) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + H, H);
+          ctx.stroke();
+        }
+      } else if (card.backPattern === 'dots') {
+        for (let x = 24; x < W; x += 32) {
+          for (let y = 24; y < H; y += 32) {
+            ctx.beginPath();
+            ctx.arc(x, y, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else if (card.backPattern === 'waves') {
+        for (let r = 80; r < W; r += 56) {
+          ctx.beginPath();
+          ctx.arc(W / 2, H / 2, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (card.backPattern === 'circuit') {
+        for (let x = 40; x < W; x += 56) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let y = 80; y < H; y += 112) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+      } else {
+        // geometric
+        for (let x = 0; x < W; x += 48) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+        for (let y = 0; y < H; y += 48) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Clean center emblem on back
+      ctx.fillStyle = activeTheme.text;
+      ctx.font = 'bold 42px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(resolvedName, W / 2, H / 2 - 18);
+
+      ctx.fillStyle = activeTheme.muted;
+      ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`@${username || 'linkflow'}`, W / 2, H / 2 + 28);
+
+      return canvas;
+    }
+
+    // FRONT SIDE: Only user details + QR scanner
+    const padX = 76;
+    const padY = 76;
+
+    // Name
+    ctx.fillStyle = activeTheme.text;
+    ctx.font = 'bold 52px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(resolvedName, padX, padY);
+
+    // Role / Company
+    const subtitle = [card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ');
+    if (subtitle) {
+      ctx.fillStyle = activeTheme.accent;
+      ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+      ctx.fillText(subtitle, padX, padY + 68);
+    }
+
+    // Bottom-left Contact Details
+    const details: string[] = [];
+    if (card.phone?.trim()) details.push(card.phone.trim());
+    if (card.email?.trim()) details.push(card.email.trim());
+    details.push(resolvedWebsite);
+
+    ctx.fillStyle = activeTheme.muted;
+    ctx.font = '500 24px system-ui, -apple-system, sans-serif';
+    const startY = H - padY - details.length * 40;
+    details.forEach((line, idx) => {
+      ctx.fillText(line, padX, startY + idx * 40);
+    });
+
+    // Bottom-right QR Scanner Box
+    const qrSize = 230;
+    const qrPad = 16;
+    const boxSize = qrSize + qrPad * 2;
+    const boxX = W - padX - boxSize;
+    const boxY = H - padY - boxSize;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxSize, boxSize, 24);
+    ctx.fill();
+
+    const qrCanvas = document.createElement('canvas');
+    await QRCode.toCanvas(qrCanvas, qrTargetUrl, {
+      width: qrSize,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    });
+    ctx.drawImage(qrCanvas, boxX + qrPad, boxY + qrPad, qrSize, qrSize);
+
+    return canvas;
+  };
+
+  const handleDownloadJpeg = async () => {
+    setIsExporting(true);
+    try {
+      const canvas = await drawCardCanvas(isFlipped ? 'back' : 'front');
+      const a = document.createElement('a');
+      a.download = `flow-card-${username || 'user'}-${isFlipped ? 'back' : 'front'}.jpg`;
+      a.href = canvas.toDataURL('image/jpeg', 0.95);
+      a.click();
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    setIsExporting(true);
+    try {
+      const frontCanvas = await drawCardCanvas('front');
+      const backCanvas = await drawCardCanvas('back');
+      const blob = buildPdfFromJpegs([
+        { dataUrl: frontCanvas.toDataURL('image/jpeg', 0.95), width: frontCanvas.width, height: frontCanvas.height },
+        { dataUrl: backCanvas.toDataURL('image/jpeg', 0.95), width: backCanvas.width, height: backCanvas.height },
+      ]);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `flow-card-${username || 'user'}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const updateField = (key: keyof FlowCardData, val: string) => {
+    onChange({ ...card, [key]: val });
+  };
+
+  return (
+    <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-border bg-background/70 backdrop-blur-xl shadow-sm space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+            <CreditCard size={18} aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+              Flow Card
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Your digital ATM-style visiting card with QR scanner &amp; custom back pattern
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Card Details Form */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Full Name</label>
+          <input
+            type="text"
+            value={card.fullName || ''}
+            onChange={(e) => updateField('fullName', e.target.value)}
+            placeholder={displayName || 'Your Full Name'}
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Role / Title</label>
+          <input
+            type="text"
+            value={card.role || ''}
+            onChange={(e) => updateField('role', e.target.value)}
+            placeholder="Full-Stack Developer"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Company / Brand</label>
+          <input
+            type="text"
+            value={card.company || ''}
+            onChange={(e) => updateField('company', e.target.value)}
+            placeholder="LinkFlow Studio"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Phone</label>
+          <input
+            type="tel"
+            value={card.phone || ''}
+            onChange={(e) => updateField('phone', e.target.value)}
+            placeholder="+91 98765 43210"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Email</label>
+          <input
+            type="email"
+            value={card.email || ''}
+            onChange={(e) => updateField('email', e.target.value)}
+            placeholder="you@domain.com"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Website / Bio Link</label>
+          <input
+            type="text"
+            value={card.website || ''}
+            onChange={(e) => updateField('website', e.target.value)}
+            placeholder={`link-flow-program.vercel.app/${username || 'you'}`}
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      </div>
+
+      {/* Card Finish & Back Pattern Selectors */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-muted-foreground block">Card Finish</span>
+          <div className="flex flex-wrap gap-2">
+            {CARD_THEMES.map((t) => {
+              const selected = activeTheme.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => updateField('cardTheme', t.id)}
+                  title={t.name}
+                  className={`h-8 w-10 rounded-lg border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    selected ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105' : 'border-border opacity-80 hover:opacity-100'
+                  }`}
+                  style={{ background: t.bg }}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+            <Sparkles size={12} className="text-primary" aria-hidden="true" />
+            Back Side Pattern
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {BACK_PATTERNS.map((pat) => {
+              const selected = (card.backPattern || 'geometric') === pat.id;
+              return (
+                <button
+                  key={pat.id}
+                  type="button"
+                  onClick={() => updateField('backPattern', pat.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
+                    selected
+                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                      : 'bg-secondary/60 text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  {pat.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 3D Animated ATM Card Preview */}
+      <div className="pt-2 space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Live Card Preview ({isFlipped ? 'Back' : 'Front'})
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsFlipped((f) => !f)}
+            className="h-8 px-3 text-xs gap-1.5"
+          >
+            <RotateCw size={13} className={`transition-transform duration-300 ${isFlipped ? 'rotate-180' : ''}`} aria-hidden="true" />
+            <span>{isFlipped ? 'Show Front' : 'Flip to Back'}</span>
+          </Button>
+        </div>
+
+        <div className="flex justify-center" style={{ perspective: '1200px' }}>
+          <motion.div
+            animate={{ rotateY: isFlipped ? 180 : 0 }}
+            transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+            style={{ transformStyle: 'preserve-3d' }}
+            className="relative w-full max-w-[420px] aspect-[1.586/1]"
+          >
+            {/* FRONT SIDE: Strictly User Details + QR Scanner */}
+            <div
+              style={{
+                backfaceVisibility: 'hidden',
+                background: activeTheme.bg,
+                color: activeTheme.text,
+              }}
+              className="absolute inset-0 rounded-2xl border border-white/15 shadow-2xl p-5 sm:p-6 flex flex-col justify-between overflow-hidden"
+            >
+              <div className="min-w-0">
+                <h3 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+                  {resolvedName}
+                </h3>
+                {(card.role?.trim() || card.company?.trim()) && (
+                  <p className="text-xs sm:text-sm font-semibold truncate mt-0.5" style={{ color: activeTheme.accent }}>
+                    {[card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ')}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-end justify-between gap-3">
+                <div className="space-y-1 min-w-0 flex-1 text-[11px] sm:text-xs" style={{ color: activeTheme.muted }}>
+                  {card.phone?.trim() && (
+                    <p className="flex items-center gap-1.5 truncate">
+                      <Phone size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{card.phone.trim()}</span>
+                    </p>
+                  )}
+                  {card.email?.trim() && (
+                    <p className="flex items-center gap-1.5 truncate">
+                      <Mail size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{card.email.trim()}</span>
+                    </p>
+                  )}
+                  <p className="flex items-center gap-1.5 truncate">
+                    <Globe size={12} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate">{resolvedWebsite}</span>
+                  </p>
+                </div>
+
+                {/* QR Scanner Box */}
+                <div className="p-1.5 rounded-xl bg-white shadow-md shrink-0">
+                  <canvas ref={setQrCanvasEl} className="w-16 h-16 sm:w-20 sm:h-20 block rounded-lg" />
+                </div>
+              </div>
+            </div>
+
+            {/* BACK SIDE: Pre-defined Structured Pattern */}
+            <div
+              style={{
+                backfaceVisibility: 'hidden',
+                transform: 'rotateY(180deg)',
+                background: activeTheme.bg,
+                color: activeTheme.text,
+              }}
+              className="absolute inset-0 rounded-2xl border border-white/15 shadow-2xl flex flex-col items-center justify-center overflow-hidden"
+            >
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={getPatternCss(card.backPattern || 'geometric', activeTheme.patternColor)}
+              />
+              <div className="relative z-10 text-center px-4">
+                <p className="text-base sm:text-lg font-bold tracking-tight">{resolvedName}</p>
+                <p className="text-xs font-medium mt-0.5" style={{ color: activeTheme.muted }}>
+                  @{username || 'linkflow'}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Download Actions (JPEG & PDF) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleDownloadJpeg}
+            disabled={isExporting}
+            className="h-10 rounded-xl text-xs font-semibold"
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>Download JPEG ({isFlipped ? 'Back' : 'Front'})</span>
+          </Button>
+          <Button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExporting}
+            className="h-10 rounded-xl text-xs font-semibold"
+          >
+            <FileText size={14} aria-hidden="true" />
+            <span>Download PDF (Front &amp; Back)</span>
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -77,6 +77,7 @@ import {
   ContactInquiryModal,
   InquiriesEditorPanel,
 } from './components/CreatorInteractiveModals';
+import FlowCardSection, { type FlowCardData } from './components/FlowCardSection';
 import ThemeToggleButton from './components/ThemeToggleButton';
 import { useThemeMode } from './context/ThemeContext';
 import { Button } from './components/ui/button';
@@ -222,6 +223,7 @@ interface Profile {
     title?: string;
     description?: string;
   };
+  flowCard?: FlowCardData;
 }
 
 const downloadVCard = (p: Profile) => {
@@ -2826,6 +2828,7 @@ export default function App() {
                     )}
 
                     {editorTab === 'profile' && (
+                      <div className="space-y-6">
                       <section className={`p-4 sm:p-8 rounded-2xl sm:rounded-3xl border backdrop-blur-xl relative overflow-hidden group transition-all duration-300 ${isDark
                         ? 'bg-slate-900/30 border-white/10 shadow-2xl hover:border-white/15'
                         : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'
@@ -2912,6 +2915,14 @@ export default function App() {
                           </div>
                         </div>
                       </section>
+
+                      <FlowCardSection
+                        username={profile.username}
+                        displayName={profile.displayName}
+                        flowCard={profile.flowCard}
+                        onChange={(updated) => setProfile({ ...profile, flowCard: updated })}
+                      />
+                      </div>
                     )}
 
                     {editorTab === 'appearance' && (
