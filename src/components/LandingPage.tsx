@@ -433,12 +433,6 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
               <Play size={12} className="text-primary fill-primary" aria-hidden="true" />
               <span>Watch Interactive Tour</span>
             </Button>
-            <Button asChild variant="ghost" size="sm" className="h-9 px-3.5 rounded-full text-xs font-semibold">
-              <a href="/rupam-bairagya" target="_blank" rel="noopener noreferrer">
-                <span>View Live Example</span>
-                <ExternalLink size={12} aria-hidden="true" />
-              </a>
-            </Button>
             <span className="text-xs text-muted-foreground flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-emerald-500" aria-hidden="true" />
               No credit card required
