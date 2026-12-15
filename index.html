@@ -25,6 +25,14 @@
 
     <!-- Favicon -->
     <link rel="shortcut icon" href="/favicon.png" type="image/x-icon">
+    <script>
+      (function () {
+        var p = location.pathname.split('/').filter(Boolean);
+        if (p.length === 1 && ['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html'].indexOf(p[0]) === -1) {
+          document.documentElement.style.backgroundColor = '#090d16';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

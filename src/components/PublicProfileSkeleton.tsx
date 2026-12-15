@@ -7,9 +7,9 @@ export default function PublicProfileSkeleton() {
       key="public-profile-skeleton"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, filter: 'blur(10px)', transition: { duration: 0.45, ease: 'easeInOut' } }}
-      transition={{ duration: 0.35, ease: 'easeOut' }}
-      className="min-h-screen w-full overflow-y-auto px-3 sm:px-4 py-8 sm:py-16 flex flex-col items-center justify-start relative overflow-x-hidden bg-[#090d16] text-white selection:bg-indigo-500"
+      exit={{ opacity: 0, transition: { duration: 0.25, ease: 'easeOut' } }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+      className="fixed inset-0 z-50 min-h-screen w-full px-3 sm:px-4 py-8 sm:py-16 flex flex-col items-center justify-start overflow-hidden bg-[#090d16] text-white selection:bg-indigo-500"
     >
       {/* Dynamic Background Radial Glows */}
       <div className="absolute top-[-10%] left-[-10%] w-[55%] aspect-square rounded-full bg-indigo-600/10 blur-[140px] pointer-events-none" />

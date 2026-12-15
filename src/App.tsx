@@ -1865,7 +1865,7 @@ export default function App() {
 
   if (view === 'public') {
     return (
-      <AnimatePresence mode="wait">
+      <AnimatePresence>
         {isPublicLoading ? (
           <PublicProfileSkeleton key="public-skeleton" />
         ) : profileNotFound ? (
@@ -1935,12 +1935,8 @@ export default function App() {
             </div>
           </motion.div>
         ) : (
-          <motion.div
+          <div
             key={profile.username || 'public-profile'}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
             className="min-h-screen w-full px-3 sm:px-4 py-8 sm:py-16 flex flex-col items-center justify-start relative overflow-x-clip"
             style={{
               background: profile.theme.backgroundGradient || profile.theme.backgroundColor,
@@ -2230,7 +2226,7 @@ export default function App() {
               username={profile.username}
               displayName={profile.displayName}
             />
-          </motion.div>
+          </div>
         )}
       </AnimatePresence>
     );
