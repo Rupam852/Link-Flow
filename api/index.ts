@@ -114,6 +114,7 @@ async function connectToDatabase() {
 // Link Sub-Schema
 const linkSchema = new mongoose.Schema({
   id: String,
+  type: { type: String, default: 'link' },
   title: String,
   url: String,
   icon: String,
@@ -126,6 +127,10 @@ const linkSchema = new mongoose.Schema({
   embed: { type: Boolean, default: false },
   autoplay: { type: Boolean, default: false },
   embedType: { type: String, default: 'video' },
+  badge: { type: String, default: 'none' },
+  scheduleStart: String,
+  scheduleEnd: String,
+  lockPin: { type: String, default: '' },
 }, { _id: false, strict: false });
 
 // Profile Schema
@@ -147,10 +152,44 @@ const profileSchema = new mongoose.Schema({
     backgroundImageUrl: { type: String, default: '' },
     backgroundBlur: { type: Number, default: 0 },
     backgroundOverlay: { type: Number, default: 0.35 },
+    fontFamily: { type: String, default: 'sans' },
+    backgroundGradient: { type: String, default: '' },
   },
   isActive: { type: Boolean, default: true },
   emailCaptureEnabled: { type: Boolean, default: false },
   subscribers: [{ type: String }],
+  upiTip: {
+    enabled: { type: Boolean, default: false },
+    upiId: { type: String, default: '' },
+    label: { type: String, default: 'Buy me a chai' },
+  },
+  contactFormEnabled: { type: Boolean, default: false },
+  inquiries: [{
+    id: String,
+    name: String,
+    email: String,
+    message: String,
+    createdAt: String,
+  }],
+  vcard: {
+    enabled: { type: Boolean, default: false },
+    phone: { type: String, default: '' },
+    email: { type: String, default: '' },
+    company: { type: String, default: '' },
+    role: { type: String, default: '' },
+  },
+  views: { type: Number, default: 0 },
+  sourceStats: {
+    direct: { type: Number, default: 0 },
+    instagram: { type: Number, default: 0 },
+    qr: { type: Number, default: 0 },
+    other: { type: Number, default: 0 },
+  },
+  hideBranding: { type: Boolean, default: false },
+  seo: {
+    title: { type: String, default: '' },
+    description: { type: String, default: '' },
+  },
   links: [linkSchema],
 }, { strict: false });
 
@@ -217,7 +256,9 @@ app.get("/api/profiles/:username", async (req, res) => {
     }
 
     await connectToDatabase();
-    const profile = await Profile.findOne({ username: rawUsername }).lean();
+    const profile = await Profile.findOne({ username: rawUsername })
+      .select('-inquiries -subscribers -email')
+      .lean();
     if (profile) {
       if (!isPoll) {
         profileMemoryCache.set(username, { data: profile, expiry: now + 30000 }); // 30s cache
@@ -272,6 +313,31 @@ app.post("/api/profiles/:username/links/click", clickRateLimiter, async (req, re
   } catch (err: any) {
     console.error("Click tracking error:", err);
     res.status(500).json({ error: "Failed to record click", details: err.message });
+  }
+});
+
+// Record profile view + traffic source (Rate limited)
+app.post("/api/profiles/:username/view", clickRateLimiter, async (req, res) => {
+  try {
+    await connectToDatabase();
+    const username = req.params.username;
+    const rawSource = String(req.body?.source || 'direct').toLowerCase();
+    const allowedSources = ['direct', 'instagram', 'qr', 'other'];
+    const source = allowedSources.includes(rawSource) ? rawSource : 'other';
+
+    const profile = await Profile.findOneAndUpdate(
+      { username },
+      { $inc: { views: 1, [`sourceStats.${source}`]: 1 } },
+      { new: true }
+    );
+
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found" });
+    }
+    res.json({ success: true, views: profile.views });
+  } catch (err: any) {
+    console.error("View tracking error:", err);
+    res.status(500).json({ error: "Failed to record view", details: err.message });
   }
 });
 
@@ -545,6 +611,88 @@ app.delete("/api/profiles/:username/subscribers/:email", async (req, res) => {
   } catch (err: any) {
     console.error("Delete subscriber error:", err);
     res.status(500).json({ error: "Failed to delete subscriber", details: err.message });
+  }
+});
+
+// Contact / Collab Inquiries Routes
+app.post("/api/profiles/:username/inquiries", subscribeRateLimiter, async (req, res) => {
+  try {
+    await connectToDatabase();
+    const { name, email, message } = req.body;
+    const username = req.params.username;
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ error: "Please enter your name." });
+    }
+    if (!email || !/\S+@\S+\.\S+/.test(email)) {
+      return res.status(400).json({ error: "Please enter a valid email address." });
+    }
+    if (!message || !String(message).trim()) {
+      return res.status(400).json({ error: "Please enter a message." });
+    }
+
+    const inquiry = {
+      id: crypto.randomUUID(),
+      name: String(name).trim().slice(0, 80),
+      email: String(email).trim().toLowerCase().slice(0, 120),
+      message: String(message).trim().slice(0, 1000),
+      createdAt: new Date().toISOString(),
+    };
+
+    const profile = await Profile.findOneAndUpdate(
+      { username },
+      { $push: { inquiries: { $each: [inquiry], $position: 0, $slice: 100 } } },
+      { new: true }
+    );
+
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found." });
+    }
+
+    res.json({ success: true, message: "Message sent successfully!" });
+  } catch (err: any) {
+    console.error("Inquiry API Error:", err);
+    res.status(500).json({ error: "Failed to send message", details: err.message });
+  }
+});
+
+app.get("/api/profiles/:username/inquiries", async (req, res) => {
+  try {
+    await connectToDatabase();
+    const profile = await Profile.findOne({ username: req.params.username }).lean();
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found." });
+    }
+    const authResult = await verifyFirebaseToken(req, profile.uid);
+    if (!authResult.isValid) {
+      return res.status(401).json({ error: "Unauthorized", reason: authResult.reason });
+    }
+    res.json({ success: true, inquiries: profile.inquiries || [] });
+  } catch (err: any) {
+    console.error("Get inquiries error:", err);
+    res.status(500).json({ error: "Failed to retrieve inquiries", details: err.message });
+  }
+});
+
+app.delete("/api/profiles/:username/inquiries/:inquiryId", async (req, res) => {
+  try {
+    await connectToDatabase();
+    const profile = await Profile.findOne({ username: req.params.username });
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found." });
+    }
+    const authResult = await verifyFirebaseToken(req, profile.uid);
+    if (!authResult.isValid) {
+      return res.status(401).json({ error: "Unauthorized", reason: authResult.reason });
+    }
+    await Profile.updateOne(
+      { username: req.params.username },
+      { $pull: { inquiries: { id: req.params.inquiryId } } }
+    );
+    res.json({ success: true, message: "Inquiry deleted" });
+  } catch (err: any) {
+    console.error("Delete inquiry error:", err);
+    res.status(500).json({ error: "Failed to delete inquiry", details: err.message });
   }
 });
 

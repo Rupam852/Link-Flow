@@ -51,7 +51,15 @@ import {
   ZoomOut,
   Crop,
   Upload,
-  QrCode
+  QrCode,
+  Menu,
+  Sun,
+  Moon,
+  Heading,
+  Type,
+  Lock,
+  MessageSquare,
+  UserPlus
 } from 'lucide-react';
 import { auth, googleProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged, getRedirectResult } from './firebase';
 import type { User as FirebaseUser } from 'firebase/auth';
@@ -63,11 +71,37 @@ import MediaEmbed, { isEmbeddableUrl, isYouTubeUrl } from './components/MediaEmb
 import { EmailCaptureWidget, EmailEditorPanel } from './components/EmailCapture';
 import PublicProfileSkeleton from './components/PublicProfileSkeleton';
 import ReorderableLinkCard from './components/ReorderableLinkCard';
+import {
+  PinGateModal,
+  UpiTipModal,
+  ContactInquiryModal,
+  InquiriesEditorPanel,
+} from './components/CreatorInteractiveModals';
 import ThemeToggleButton from './components/ThemeToggleButton';
 import { useThemeMode } from './context/ThemeContext';
+import { Button } from './components/ui/button';
+import { Avatar, AvatarImage, AvatarFallback } from './components/ui/avatar';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from './components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from './components/ui/dialog';
 
 export interface Link {
   id?: string; // Stable ID for Reorder tracking key
+  type?: 'link' | 'header';
   title: string;
   url: string;
   icon: string;
@@ -80,7 +114,55 @@ export interface Link {
   embed?: boolean; // Feature 4: Interactive Media Embed (YouTube / Spotify)
   autoplay?: boolean; // Autoplay on profile open
   embedType?: 'video' | 'music'; // 'video' for 16:9 iframe, 'music' for minimal soundwave card
+  badge?: 'none' | 'new' | 'featured' | 'limited';
+  scheduleStart?: string;
+  scheduleEnd?: string;
+  lockPin?: string;
 }
+
+export const isLinkCurrentlyVisible = (link: Link): boolean => {
+  if (link.isActive === false) return false;
+  const now = Date.now();
+  if (link.scheduleStart) {
+    const start = new Date(link.scheduleStart).getTime();
+    if (!Number.isNaN(start) && now < start) return false;
+  }
+  if (link.scheduleEnd) {
+    const end = new Date(link.scheduleEnd).getTime();
+    if (!Number.isNaN(end) && now > end) return false;
+  }
+  return true;
+};
+
+export const getProfileFontFamily = (font?: string): string => {
+  switch (font) {
+    case 'serif':
+      return 'Georgia, "Times New Roman", serif';
+    case 'mono':
+      return 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+    case 'display':
+      return '"Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif';
+    case 'sans':
+    default:
+      return 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  }
+};
+
+const FONT_OPTIONS = [
+  { id: 'sans', name: 'Modern Sans', sample: 'Aa', previewClass: 'font-sans' },
+  { id: 'serif', name: 'Editorial Serif', sample: 'Aa', previewClass: 'font-serif' },
+  { id: 'display', name: 'Bold Display', sample: 'Aa', previewClass: 'font-sans tracking-tight font-extrabold' },
+  { id: 'mono', name: 'Tech Mono', sample: 'Aa', previewClass: 'font-mono' },
+] as const;
+
+const GRADIENT_PRESETS = [
+  { id: 'none', name: 'Solid Color', value: '' },
+  { id: 'midnight', name: 'Midnight Indigo', value: 'linear-gradient(135deg, #090d16 0%, #1e1b4b 50%, #0f172a 100%)' },
+  { id: 'aurora', name: 'Aurora Teal', value: 'linear-gradient(135deg, #042f2e 0%, #0f172a 55%, #1e1b4b 100%)' },
+  { id: 'sunset', name: 'Sunset Ember', value: 'linear-gradient(135deg, #431407 0%, #7c2d12 50%, #1e1b4b 100%)' },
+  { id: 'velvet', name: 'Velvet Plum', value: 'linear-gradient(135deg, #2e1065 0%, #500724 55%, #09090b 100%)' },
+  { id: 'alabaster', name: 'Soft Pearl', value: 'linear-gradient(135deg, #f8fafc 0%, #e0e7ff 50%, #fce7f3 100%)' },
+];
 
 interface QuickSocial {
   platform: string;
@@ -108,12 +190,61 @@ interface Profile {
     backgroundImageUrl?: string;
     backgroundBlur?: number;
     backgroundOverlay?: number;
+    fontFamily?: 'sans' | 'serif' | 'display' | 'mono';
+    backgroundGradient?: string;
   };
   socialLinksStyle: 'grid' | 'list';
   isActive?: boolean;
   emailCaptureEnabled?: boolean;
   subscribers?: string[];
+  upiTip?: {
+    enabled?: boolean;
+    upiId?: string;
+    label?: string;
+  };
+  contactFormEnabled?: boolean;
+  vcard?: {
+    enabled?: boolean;
+    phone?: string;
+    email?: string;
+    company?: string;
+    role?: string;
+  };
+  views?: number;
+  sourceStats?: {
+    direct?: number;
+    instagram?: number;
+    qr?: number;
+    other?: number;
+  };
+  hideBranding?: boolean;
+  seo?: {
+    title?: string;
+    description?: string;
+  };
 }
+
+const downloadVCard = (p: Profile) => {
+  const lines = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `FN:${p.displayName || p.username}`,
+    p.vcard?.company ? `ORG:${p.vcard.company}` : '',
+    p.vcard?.role ? `TITLE:${p.vcard.role}` : '',
+    p.vcard?.phone ? `TEL;TYPE=CELL:${p.vcard.phone}` : '',
+    p.vcard?.email ? `EMAIL:${p.vcard.email}` : '',
+    `URL:${window.location.origin}/${p.username}`,
+    p.bio ? `NOTE:${p.bio.replace(/\n/g, ' ')}` : '',
+    'END:VCARD',
+  ].filter(Boolean);
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/vcard;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${p.username || 'contact'}.vcf`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
 
 const DEFAULT_PROFILE: Profile = {
   username: '',
@@ -263,59 +394,89 @@ const TEMPLATES: TemplatePreset[] = [
     }
   },
   {
+    id: 'obsidian-pro',
+    name: 'Obsidian Pro',
+    category: 'Minimal & Luxe',
+    badge: 'Modern',
+    description: 'Ultra-sleek carbon black with crisp elevated zinc surfaces.',
+    theme: {
+      backgroundColor: '#09090b',
+      textColor: '#fafafa',
+      buttonColor: '#18181b',
+      buttonTextColor: '#f4f4f5',
+      buttonStyle: 'rounded',
+      themeId: 'obsidian-pro',
+    }
+  },
+  {
+    id: 'linear-slate',
+    name: 'Linear Slate',
+    category: 'Business & Tech',
+    badge: 'Popular',
+    description: 'Precision midnight slate with translucent glassmorphic action cards.',
+    theme: {
+      backgroundColor: '#0b0f19',
+      textColor: '#f1f5f9',
+      buttonColor: '#1e293b',
+      buttonTextColor: '#f8fafc',
+      buttonStyle: 'glass',
+      themeId: 'linear-slate',
+    }
+  },
+  {
     id: 'artemis',
-    name: 'Artemis',
+    name: 'Artemis Editorial',
     category: 'Creator',
     badge: 'Popular',
-    description: 'Warm cream & amber aesthetic, refined editorial elegance for creators.',
+    description: 'Warm ivory paper with deep espresso contrast for writers and creators.',
     theme: {
-      backgroundColor: '#fdfbf7',
-      textColor: '#292524',
-      buttonColor: '#78350f',
-      buttonTextColor: '#ffffff',
+      backgroundColor: '#faf8f5',
+      textColor: '#1c1917',
+      buttonColor: '#292524',
+      buttonTextColor: '#fafaf9',
       buttonStyle: 'pill',
       themeId: 'artemis',
     }
   },
   {
     id: 'balcombe',
-    name: 'Balcombe',
+    name: 'Sage Botanical',
     category: 'Nature & Wellness',
     badge: 'Trending',
-    description: 'Sage green & organic earthy wellness vibe for healthy lifestyle.',
+    description: 'Calm eucalyptus mist with deep forest green capsule buttons.',
     theme: {
-      backgroundColor: '#f4f7f4',
-      textColor: '#14532d',
-      buttonColor: '#15803d',
-      buttonTextColor: '#ffffff',
+      backgroundColor: '#f2f6f3',
+      textColor: '#143322',
+      buttonColor: '#1b4332',
+      buttonTextColor: '#f0fdf4',
       buttonStyle: 'pill',
       themeId: 'balcombe',
     }
   },
   {
     id: 'boultont',
-    name: 'Boultont',
+    name: 'Neo Amber',
     category: 'Bold & Pop',
     badge: 'Gen-Z',
-    description: 'Punchy neo-brutalist yellow/black contrast with retro hard shadow.',
+    description: 'Warm buttercream canvas with crisp ink-black neo-brutalist cards.',
     theme: {
-      backgroundColor: '#fef08a',
-      textColor: '#000000',
-      buttonColor: '#000000',
-      buttonTextColor: '#fef08a',
+      backgroundColor: '#fef3c7',
+      textColor: '#18181b',
+      buttonColor: '#18181b',
+      buttonTextColor: '#fef3c7',
       buttonStyle: 'shadow',
       themeId: 'boultont',
     }
   },
   {
     id: 'bourke',
-    name: 'Bourke',
+    name: 'Studio White',
     category: 'Minimal & Luxe',
     badge: 'Clean',
-    description: 'Ultra-crisp Apple-inspired monochrome simplicity and airy spacing.',
+    description: 'Apple-inspired pure gallery white with high-contrast monochrome pills.',
     theme: {
       backgroundColor: '#ffffff',
-      textColor: '#18181b',
+      textColor: '#09090b',
       buttonColor: '#18181b',
       buttonTextColor: '#ffffff',
       buttonStyle: 'pill',
@@ -323,90 +484,150 @@ const TEMPLATES: TemplatePreset[] = [
     }
   },
   {
+    id: 'warm-alabaster',
+    name: 'Warm Alabaster',
+    category: 'Minimal & Luxe',
+    badge: 'New',
+    description: 'Soft architectural stone surface with tactile pebble-grey pills.',
+    theme: {
+      backgroundColor: '#f5f5f4',
+      textColor: '#1c1917',
+      buttonColor: '#e7e5e4',
+      buttonTextColor: '#1c1917',
+      buttonStyle: 'pill',
+      themeId: 'warm-alabaster',
+    }
+  },
+  {
     id: 'constance',
-    name: 'Constance',
+    name: 'Rose Quartz',
     category: 'Fashion & Beauty',
     badge: 'Aesthetic',
-    description: 'Blush pastel pink & delicate fashion styling for beauty influencers.',
+    description: 'Delicate blush rose backdrop with refined berry-rose pill buttons.',
     theme: {
-      backgroundColor: '#fff1f2',
-      textColor: '#881337',
-      buttonColor: '#fb7185',
-      buttonTextColor: '#ffffff',
+      backgroundColor: '#fff5f7',
+      textColor: '#4c0519',
+      buttonColor: '#be123c',
+      buttonTextColor: '#fff1f2',
       buttonStyle: 'pill',
       themeId: 'constance',
     }
   },
   {
+    id: 'velvet-rose',
+    name: 'Velvet Rose',
+    category: 'Fashion & Beauty',
+    badge: 'New',
+    description: 'Moody plum-noir backdrop with frosted rosewood glass cards.',
+    theme: {
+      backgroundColor: '#160b14',
+      textColor: '#fdf2f8',
+      buttonColor: '#3b162e',
+      buttonTextColor: '#fce7f3',
+      buttonStyle: 'glass',
+      themeId: 'velvet-rose',
+    }
+  },
+  {
     id: 'coromandel',
-    name: 'Coromandel',
+    name: 'Coastal Mist',
     category: 'Nature & Wellness',
-    description: 'Coastal turquoise and crisp oceanic vibes for travel & outdoors.',
+    description: 'Breezy seafoam canvas with crisp deep-teal rounded cards.',
     theme: {
       backgroundColor: '#f0fdfa',
       textColor: '#134e4a',
-      buttonColor: '#0d9488',
-      buttonTextColor: '#ffffff',
+      buttonColor: '#0f766e',
+      buttonTextColor: '#f0fdfa',
       buttonStyle: 'rounded',
       themeId: 'coromandel',
     }
   },
   {
     id: 'crombie',
-    name: 'Crombie',
+    name: 'Velvet Indigo',
     category: 'Music & Audio',
     badge: 'Trending',
-    description: 'Deep midnight purple designed for musicians, bands & producers.',
+    description: 'Deep stage violet with glowing frosted cards for artists & DJs.',
     theme: {
-      backgroundColor: '#1e112a',
+      backgroundColor: '#130b24',
       textColor: '#f3e8ff',
-      buttonColor: '#9333ea',
-      buttonTextColor: '#ffffff',
-      buttonStyle: 'pill',
+      buttonColor: '#2e1a47',
+      buttonTextColor: '#faf5ff',
+      buttonStyle: 'glass',
       themeId: 'crombie',
     }
   },
   {
+    id: 'aurora-borealis',
+    name: 'Aurora Glass',
+    category: 'Music & Audio',
+    badge: 'New',
+    description: 'Deep arctic ocean teal with luminous frosted glass links.',
+    theme: {
+      backgroundColor: '#04151f',
+      textColor: '#ccfbf1',
+      buttonColor: '#0f2936',
+      buttonTextColor: '#ecfeff',
+      buttonStyle: 'glass',
+      themeId: 'aurora-borealis',
+    }
+  },
+  {
     id: 'sunset-aura',
-    name: 'Sunset Aura',
+    name: 'Sunset Clay',
     category: 'Creator',
     badge: 'Warm',
-    description: 'Golden hour sunset warmth with smooth vibrant capsule buttons.',
+    description: 'Sun-baked terracotta & warm sand tones with smooth capsule buttons.',
     theme: {
       backgroundColor: '#fff7ed',
-      textColor: '#9a3412',
-      buttonColor: '#f97316',
-      buttonTextColor: '#ffffff',
+      textColor: '#431407',
+      buttonColor: '#c2410c',
+      buttonTextColor: '#fff7ed',
       buttonStyle: 'pill',
       themeId: 'sunset-aura',
     }
   },
   {
+    id: 'cobalt-studio',
+    name: 'Cobalt Studio',
+    category: 'Creator',
+    badge: 'New',
+    description: 'Deep studio navy with vibrant electric cobalt rounded cards.',
+    theme: {
+      backgroundColor: '#091128',
+      textColor: '#eff6ff',
+      buttonColor: '#1d4ed8',
+      buttonTextColor: '#ffffff',
+      buttonStyle: 'rounded',
+      themeId: 'cobalt-studio',
+    }
+  },
+  {
     id: 'cyberpunk',
-    name: 'Cyberpunk Matrix',
+    name: 'Cyber Matrix',
     category: 'Business & Tech',
     badge: 'Gamer',
-    description: 'Deep black with laser neon matrix accents and high-tech styling.',
+    description: 'Pitch obsidian with crisp emerald-neon accents and sharp edges.',
     theme: {
-      backgroundColor: '#050505',
-      textColor: '#4ade80',
-      buttonColor: '#16a34a',
-      buttonTextColor: '#ffffff',
+      backgroundColor: '#050807',
+      textColor: '#d1fae5',
+      buttonColor: '#065f46',
+      buttonTextColor: '#ecfdf5',
       buttonStyle: 'sharp',
       themeId: 'cyberpunk',
     }
   },
   {
     id: 'neon-synth',
-    name: 'Neon Synthwave',
+    name: 'Neon Synth',
     category: 'Music & Audio',
-    description: 'Electric cyan energy with dark violet background and retro pulse.',
+    description: 'Deep cosmic indigo with electric sky-cyan glass cards.',
     theme: {
-      backgroundColor: '#090514',
-      textColor: '#38bdf8',
-      buttonColor: '#06b6d4',
-      buttonTextColor: '#090514',
-      buttonStyle: 'rounded',
+      backgroundColor: '#09071a',
+      textColor: '#e0f2fe',
+      buttonColor: '#0284c7',
+      buttonTextColor: '#f0f9ff',
+      buttonStyle: 'glass',
       themeId: 'neon-synth',
     }
   },
@@ -415,12 +636,12 @@ const TEMPLATES: TemplatePreset[] = [
     name: 'Executive Navy',
     category: 'Business & Tech',
     badge: 'Pro',
-    description: 'Cobalt and deep navy for founders, devs, and digital agencies.',
+    description: 'Refined deep navy with royal sapphire buttons for founders & devs.',
     theme: {
-      backgroundColor: '#0a192f',
-      textColor: '#e2e8f0',
-      buttonColor: '#2563eb',
-      buttonTextColor: '#ffffff',
+      backgroundColor: '#0a1628',
+      textColor: '#f1f5f9',
+      buttonColor: '#1e3a8a',
+      buttonTextColor: '#f8fafc',
       buttonStyle: 'rounded',
       themeId: 'executive-navy',
     }
@@ -429,12 +650,12 @@ const TEMPLATES: TemplatePreset[] = [
     id: 'nordic',
     name: 'Nordic Frost',
     category: 'Minimal & Luxe',
-    description: 'Scandinavian Arctic slate with icy slate highlights.',
+    description: 'Scandinavian Arctic slate with muted glacier-blue surfaces.',
     theme: {
-      backgroundColor: '#2e3440',
+      backgroundColor: '#1e2430',
       textColor: '#eceff4',
-      buttonColor: '#5e81ac',
-      buttonTextColor: '#eceff4',
+      buttonColor: '#3b475e',
+      buttonTextColor: '#f8fafc',
       buttonStyle: 'rounded',
       themeId: 'nordic',
     }
@@ -443,24 +664,24 @@ const TEMPLATES: TemplatePreset[] = [
     id: 'lavender-mist',
     name: 'Lavender Mist',
     category: 'Fashion & Beauty',
-    description: 'Dreamy lilac and purple tones for beauty, skincare & lifestyle.',
+    description: 'Soft lilac cloud canvas with rich royal-plum pill buttons.',
     theme: {
       backgroundColor: '#faf5ff',
-      textColor: '#581c87',
-      buttonColor: '#a855f7',
-      buttonTextColor: '#ffffff',
+      textColor: '#3b0764',
+      buttonColor: '#7e22ce',
+      buttonTextColor: '#faf5ff',
       buttonStyle: 'pill',
       themeId: 'lavender-mist',
     }
   },
   {
     id: 'brutal-orange',
-    name: 'Brutal Tangerine',
+    name: 'Brutal Coral',
     category: 'Bold & Pop',
-    description: 'Bold orange pop with heavy solid retro drop shadows.',
+    description: 'Crisp peach canvas with punchy coral-red neo-brutalist shadows.',
     theme: {
       backgroundColor: '#ffedd5',
-      textColor: '#000000',
+      textColor: '#18181b',
       buttonColor: '#ea580c',
       buttonTextColor: '#ffffff',
       buttonStyle: 'shadow',
@@ -471,11 +692,11 @@ const TEMPLATES: TemplatePreset[] = [
     id: 'matcha',
     name: 'Matcha Zen',
     category: 'Nature & Wellness',
-    description: 'Soothing botanical matcha tones and warm beige buttons.',
+    description: 'Organic oat-milk backdrop with earthy olive-moss pill buttons.',
     theme: {
-      backgroundColor: '#f2efe9',
+      backgroundColor: '#f3f1ea',
       textColor: '#283618',
-      buttonColor: '#606c38',
+      buttonColor: '#4a572c',
       buttonTextColor: '#fefae0',
       buttonStyle: 'pill',
       themeId: 'matcha',
@@ -486,12 +707,12 @@ const TEMPLATES: TemplatePreset[] = [
     name: 'Midnight Gold',
     category: 'Creator',
     badge: 'Luxury',
-    description: 'Onyx black and burnished gold for luxury brands and creators.',
+    description: 'Matte onyx black with warm champagne-gold typography & cards.',
     theme: {
-      backgroundColor: '#121212',
-      textColor: '#fbbf24',
-      buttonColor: '#d97706',
-      buttonTextColor: '#121212',
+      backgroundColor: '#0c0c0e',
+      textColor: '#fde68a',
+      buttonColor: '#272216',
+      buttonTextColor: '#fef3c7',
       buttonStyle: 'rounded',
       themeId: 'midnight-gold',
     }
@@ -500,12 +721,12 @@ const TEMPLATES: TemplatePreset[] = [
     id: 'dracula',
     name: 'Dracula Dark',
     category: 'Business & Tech',
-    description: 'Famous dark theme palette with purple and coral accents.',
+    description: 'Iconic developer palette with soft orchid-purple surfaces.',
     theme: {
-      backgroundColor: '#282a36',
+      backgroundColor: '#1e1f29',
       textColor: '#f8f8f2',
-      buttonColor: '#bd93f9',
-      buttonTextColor: '#282a36',
+      buttonColor: '#44475a',
+      buttonTextColor: '#f8f8f2',
       buttonStyle: 'rounded',
       themeId: 'dracula',
     }
@@ -514,11 +735,11 @@ const TEMPLATES: TemplatePreset[] = [
     id: 'emerald',
     name: 'Deep Emerald',
     category: 'Nature & Wellness',
-    description: 'Deep botanical emerald forest for sustainable ventures.',
+    description: 'Rich botanical pine-forest backdrop with crisp jade cards.',
     theme: {
-      backgroundColor: '#064e3b',
+      backgroundColor: '#052e24',
       textColor: '#ecfdf5',
-      buttonColor: '#10b981',
+      buttonColor: '#047857',
       buttonTextColor: '#ffffff',
       buttonStyle: 'rounded',
       themeId: 'emerald',
@@ -592,7 +813,7 @@ const checkIsPublicPath = () => {
 };
 
 export default function App() {
-  const { isDark } = useThemeMode();
+  const { isDark, toggleTheme } = useThemeMode();
   const isInitialPublic = checkIsPublicPath();
   const [view, setView] = useState<'preview' | 'edit' | 'public'>(isInitialPublic ? 'public' : 'edit');
   const [isPublicLoading, setIsPublicLoading] = useState(isInitialPublic);
@@ -607,6 +828,7 @@ export default function App() {
   }, [profile]);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [editorTab, setEditorTab] = useState<'links' | 'profile' | 'appearance' | 'analytics' | 'settings'>('links');
@@ -615,9 +837,15 @@ export default function App() {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
+  const hasUnsavedChanges = Boolean(
+    user && !loading && !isFetching && lastSavedSnapshot && JSON.stringify(profile) !== lastSavedSnapshot
+  );
   const [newUsername, setNewUsername] = useState('');
   const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
   const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [pinGateLink, setPinGateLink] = useState<Link | null>(null);
+  const [showUpiModal, setShowUpiModal] = useState(false);
+  const [showContactModal, setShowContactModal] = useState(false);
   const [selectedTemplateCategory, setSelectedTemplateCategory] = useState('All');
   const [templateSearchQuery, setTemplateSearchQuery] = useState('');
   const [isSavedSuccessfully, setIsSavedSuccessfully] = useState(false);
@@ -630,6 +858,48 @@ export default function App() {
   const [showDeleteToast, setShowDeleteToast] = useState(false);
   const [claimedTakenAlert, setClaimedTakenAlert] = useState<string | null>(null);
   const [profileNotFound, setProfileNotFound] = useState(false);
+
+  // Track unique session view & traffic source on public profile
+  useEffect(() => {
+    if (view !== 'public' || isPublicLoading || profileNotFound || !profile.username || profile.isActive === false) return;
+    const key = `lf_viewed_${profile.username}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+
+    const params = new URLSearchParams(window.location.search);
+    const ua = navigator.userAgent || '';
+    const ref = document.referrer || '';
+    let source = 'direct';
+    if (params.get('src') === 'qr' || params.get('source') === 'qr') {
+      source = 'qr';
+    } else if (/Instagram/i.test(ua) || ref.includes('instagram.com')) {
+      source = 'instagram';
+    } else if (ref) {
+      source = 'other';
+    }
+
+    fetch(`/api/profiles/${encodeURIComponent(profile.username)}/view`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source }),
+    }).catch(() => {});
+  }, [view, isPublicLoading, profileNotFound, profile.username, profile.isActive]);
+
+  // Update document title & SEO meta tags on public profile
+  useEffect(() => {
+    if (view !== 'public' || !profile.username) return;
+    const seoTitle = profile.seo?.title?.trim() || `${profile.displayName || profile.username} | LinkFlow`;
+    const seoDesc = profile.seo?.description?.trim() || profile.bio || `Check out ${profile.displayName || profile.username}'s links on LinkFlow.`;
+    document.title = seoTitle;
+
+    const setMeta = (selector: string, val: string) => {
+      const el = document.querySelector(selector);
+      if (el) el.setAttribute('content', val);
+    };
+    setMeta('meta[name="description"]', seoDesc);
+    setMeta('meta[property="og:title"]', seoTitle);
+    setMeta('meta[property="og:description"]', seoDesc);
+  }, [view, profile.username, profile.displayName, profile.bio, profile.seo?.title, profile.seo?.description]);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isRefreshingAnalytics, setIsRefreshingAnalytics] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
@@ -703,6 +973,8 @@ export default function App() {
         ...pureProfileData,
         uid: user.uid,
         username: profile.username,
+        views: 0,
+        sourceStats: { direct: 0, instagram: 0, qr: 0, other: 0 },
         links: sanitizedLinks
       };
 
@@ -717,6 +989,7 @@ export default function App() {
 
       if (res.ok) {
         setProfile(updatedProfile);
+        setLastSavedSnapshot(JSON.stringify(updatedProfile));
         const cacheKey = `linkflow_profile_cache_uid_${user.uid}`;
         const usernameCacheKey = `linkflow_profile_cache_${profile.username}`;
         localStorage.setItem(cacheKey, JSON.stringify(updatedProfile));
@@ -866,6 +1139,7 @@ export default function App() {
           }));
         }
         setProfile(data);
+        setLastSavedSnapshot(JSON.stringify(data));
         setProfileNotFound(false);
         if (isUid) {
           setLoading(false);
@@ -903,7 +1177,7 @@ export default function App() {
 
           const createRes = await fetch(`/api/profiles/uid/${id}`, {
             method: 'PUT',
-            headers: { 
+            headers: {
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${token}`
             },
@@ -915,7 +1189,7 @@ export default function App() {
             const finalProfile = { ...newProfile, username: `${suggestedName}-${Math.random().toString(36).substring(2, 5)}` };
             const retryRes = await fetch(`/api/profiles/uid/${id}`, {
               method: 'PUT',
-              headers: { 
+              headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
               },
@@ -1261,31 +1535,31 @@ export default function App() {
       }
     } catch (err: any) {
       console.warn('Popup login failed, attempting redirect login:', err);
-      
+
       const errCode = err?.code || '';
       const errMsg = err?.message || '';
       const isCancellation = errCode === 'auth/popup-closed-by-user' ||
-                             errCode === 'auth/cancelled-popup-request' ||
-                             errCode === 'auth/request-cancelled' ||
-                             errMsg.includes('popup-closed-by-user') ||
-                             errMsg.includes('cancelled-popup-request') ||
-                             errMsg.includes('popup closed by user');
+        errCode === 'auth/cancelled-popup-request' ||
+        errCode === 'auth/request-cancelled' ||
+        errMsg.includes('popup-closed-by-user') ||
+        errMsg.includes('cancelled-popup-request') ||
+        errMsg.includes('popup closed by user');
 
       if (isCancellation) {
         sessionStorage.removeItem('auth_in_progress');
         return;
       }
-      
-      const isStorageUnsupported = err?.code === 'auth/web-storage-unsupported' || 
-                                   err?.message?.includes('storage') || 
-                                   err?.message?.includes('cookie');
-      
+
+      const isStorageUnsupported = err?.code === 'auth/web-storage-unsupported' ||
+        err?.message?.includes('storage') ||
+        err?.message?.includes('cookie');
+
       if (isStorageUnsupported) {
         sessionStorage.removeItem('auth_in_progress');
         setLoginError("Sign-in blocked by adblocker or browser settings. Please disable adblocker/Brave Shields and try again.");
         return;
       }
-      
+
       if (err?.code === 'auth/unauthorized-domain') {
         sessionStorage.removeItem('auth_in_progress');
         setLoginError("This domain is not authorized in the Firebase Console. Please add it to your Firebase Authorized Domains list.");
@@ -1373,7 +1647,7 @@ export default function App() {
     setIsSaving(true);
     try {
       const token = await user.getIdToken();
-      
+
       // Clear old username cache entry to prevent stale storage pollution
       const oldUsername = profile.username;
       if (oldUsername) {
@@ -1500,11 +1774,11 @@ export default function App() {
         return { ...link, url: trimmedUrl };
       });
 
-      const updatedProfile = { 
-        ...pureProfileData, 
-        uid: targetUid, 
+      const updatedProfile = {
+        ...pureProfileData,
+        uid: targetUid,
         username: currentUsername,
-        links: sanitizedLinks 
+        links: sanitizedLinks
       };
 
       const token = await user?.getIdToken();
@@ -1512,7 +1786,7 @@ export default function App() {
       // Use the final UID for the request
       const res = await fetch(`/api/profiles/uid/${targetUid}`, {
         method: 'PUT',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
@@ -1528,7 +1802,7 @@ export default function App() {
 
         const retryRes = await fetch(`/api/profiles/uid/${targetUid}`, {
           method: 'PUT',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
           },
@@ -1555,6 +1829,7 @@ export default function App() {
         setShowSaveToast(true);
         // Update local storage cache immediately with the saved state to prevent SWR from loading stale data
         const freshProfile = res.ok ? updatedProfile : { ...updatedProfile, username: profile.username };
+        setLastSavedSnapshot(JSON.stringify(freshProfile));
         localStorage.setItem(`linkflow_profile_cache_uid_${targetUid}`, JSON.stringify(freshProfile));
         localStorage.setItem(`linkflow_profile_cache_${freshProfile.username}`, JSON.stringify(freshProfile));
 
@@ -1568,8 +1843,8 @@ export default function App() {
       } else if (res.status !== 409) {
         // Only show generic error if it wasn't a handled 409 conflict
         const errorData = await res.json().catch(() => ({}));
-        const msg = errorData.reason 
-          ? `${errorData.error} - ${errorData.reason}` 
+        const msg = errorData.reason
+          ? `${errorData.error} - ${errorData.reason}`
           : (errorData.error || errorData.details || "Failed to save profile. Please try again.");
         setSaveError(msg);
         setShowErrorToast(true);
@@ -1662,201 +1937,300 @@ export default function App() {
         ) : (
           <motion.div
             key={profile.username || 'public-profile'}
-            initial={{ opacity: 0, y: 16, filter: 'blur(8px)' }}
-            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-            exit={{ opacity: 0, filter: 'blur(8px)' }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-            className="min-h-screen w-full overflow-y-auto px-3 sm:px-4 py-8 sm:py-16 flex flex-col items-center justify-start relative overflow-x-hidden"
-            style={{ backgroundColor: profile.theme.backgroundColor, color: profile.theme.textColor }}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="min-h-screen w-full px-3 sm:px-4 py-8 sm:py-16 flex flex-col items-center justify-start relative overflow-x-clip"
+            style={{
+              background: profile.theme.backgroundGradient || profile.theme.backgroundColor,
+              backgroundColor: profile.theme.backgroundColor,
+              color: profile.theme.textColor,
+              fontFamily: getProfileFontFamily(profile.theme.fontFamily),
+            }}
           >
             {/* Background Image Layer if present */}
             {profile.theme.backgroundImageUrl && (
-              <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none">
-            <div
-              className="absolute inset-0 bg-cover bg-center transition-all duration-300"
-              style={{
-                backgroundImage: `url(${profile.theme.backgroundImageUrl})`,
-                filter: profile.theme.backgroundBlur ? `blur(${profile.theme.backgroundBlur}px)` : 'none',
-                transform: profile.theme.backgroundBlur ? 'scale(1.08)' : 'none',
-              }}
-            />
-            {/* Dimmer overlay for text contrast */}
-            <div
-              className="absolute inset-0 transition-opacity duration-300"
-              style={{
-                backgroundColor: '#000000',
-                opacity: typeof profile.theme.backgroundOverlay === 'number' ? profile.theme.backgroundOverlay : 0.35,
-              }}
-            />
-          </div>
-        )}
-        <div className="w-full max-w-md text-center relative z-10">
-          <div className="relative w-24 h-24 mx-auto mb-4">
-            <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow opacity-30 blur-md"></div>
-            <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow"></div>
-            <motion.img
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ delay: 0.1, duration: 0.5 }}
-              src={profile.avatarUrl}
-              alt="Avatar"
-              className="absolute inset-[3px] w-[calc(100%-6px)] h-[calc(100%-6px)] rounded-full object-cover shadow-2xl"
-              style={{ border: `3px solid ${profile.theme.backgroundColor}` }}
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <motion.h1
-            initial={{ y: 15, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.2, duration: 0.4 }}
-            className="text-xl font-extrabold mb-1 tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent animate-gradient"
-          >
-            {profile.displayName}
-          </motion.h1>
-          <motion.p
-            initial={{ y: 10, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.25, duration: 0.4 }}
-            className="text-xs opacity-60 mb-4 font-semibold tracking-wide"
-          >
-            @{profile.username}
-          </motion.p>
-          <motion.p
-            initial={{ y: 15, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.3, duration: 0.4 }}
-            className="text-sm opacity-80 mb-6 max-w-xs mx-auto leading-relaxed whitespace-pre-wrap"
-          >
-            {profile.bio || "No bio yet."}
-          </motion.p>
-          {/* Optimized Link Layout */}
-          <div className="space-y-6">
-            {/* Social Icons Row */}
-            {profile.links.filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && profile.socialLinksStyle === 'grid' && l.icon !== 'globe'))).length > 0 && (
-              <div className="flex flex-wrap justify-center gap-3 mb-6">
-                {profile.links
-                  .filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && profile.socialLinksStyle === 'grid' && l.icon !== 'globe')))
-                  .map((link, idx) => {
-                    const Icon = ICON_MAP[link.icon] || Globe;
-                    const animProps = getAnimationProps(link.animation, profile.theme.buttonColor);
-                    return (
-                      <motion.a
-                        key={idx}
-                        whileHover={{ scale: 1.15, y: -3, boxShadow: "0 10px 15px -3px rgba(99, 102, 241, 0.3)" }}
-                        whileTap={{ scale: 0.9 }}
-                        {...animProps}
-                        href={link.url}
-                        onClick={() => handleLinkClick(link)}
-                        target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
-                        rel="noopener noreferrer"
-                        className={`w-10 h-10 flex items-center justify-center transition-all relative group overflow-hidden ${getSocialIconStyleClasses(profile.theme.buttonStyle)}`}
-                        style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
-                        title={link.title}
-                      >
-                        <div className="absolute inset-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                        {link.thumbnailUrl ? (
-                          <img src={link.thumbnailUrl} alt={link.title} className="w-5 h-5 rounded-full object-cover relative z-10" />
-                        ) : (
-                          <Icon size={18} className="relative z-10" />
-                        )}
-                      </motion.a>
-                    );
-                  })}
-              </div>
-            )}
-
-            {/* Primary Links & Bar Socials */}
-            <div className="space-y-4">
-              {profile.links
-                .filter(l => l.isActive !== false && (l.embed || l.display === 'card' || (l.display !== 'icon' && (profile.socialLinksStyle === 'list' || l.icon === 'globe'))))
-                .map((link, idx) => {
-                  const Icon = ICON_MAP[link.icon] || Globe;
-                  const animProps = getAnimationProps(link.animation, profile.theme.buttonColor);
-
-                  // If interactive player is enabled, show ONLY the player without the card and icon
-                  if (link.embed && isEmbeddableUrl(link.url)) {
-                    return (
-                      <div key={link.id || idx} className="w-full my-1">
-                        <MediaEmbed url={link.url} title={link.title} autoplay={link.autoplay} embedType={link.embedType} />
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <motion.a
-                      key={idx}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      whileHover={{ 
-                        scale: 1.03, 
-                        y: -3,
-                        boxShadow: "0 15px 30px -5px rgba(99, 102, 241, 0.25), 0 10px 15px -6px rgba(99, 102, 241, 0.25)",
-                        borderColor: "rgba(99, 102, 241, 0.4)"
-                      }}
-                      whileTap={{ scale: 0.98 }}
-                      transition={{ delay: 0.35 + idx * 0.08, type: "spring", stiffness: 260, damping: 20 }}
-                      {...animProps}
-                      href={link.url}
-                      onClick={() => handleLinkClick(link)}
-                      target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
-                      rel="noopener noreferrer"
-                      className={`block w-full px-3.5 py-4 transition-all flex items-center justify-between group overflow-hidden relative ${getButtonStyleClasses(profile.theme.buttonStyle)}`}
-                      style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
-                      <div className="flex items-center gap-3 relative z-10 w-full min-w-0">
-                        {link.thumbnailUrl ? (
-                          <img src={link.thumbnailUrl} alt={link.title} className="w-7 h-7 rounded-lg object-cover shadow-sm shrink-0" />
-                        ) : (
-                          <Icon size={18} className="drop-shadow-sm shrink-0" />
-                        )}
-                        <div className="text-left min-w-0 flex-1">
-                          <p className="font-bold text-sm tracking-tight drop-shadow-sm leading-tight truncate">{link.title}</p>
-                          {link.description && (
-                            <p className="text-[11.5px] text-white/80 mt-1 whitespace-pre-wrap leading-tight text-left break-words">{link.description}</p>
-                          )}
-                        </div>
-                        <ExternalLink size={14} className="opacity-40 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" />
-                      </div>
-                    </motion.a>
-                  );
-                })}
-            </div>
-
-            {/* Email Capture Widget in Public Profile */}
-            {profile.emailCaptureEnabled && (
-              <div className="mt-8 p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-                <p className="text-xs font-bold mb-2.5 text-center opacity-90">
-                  Join my newsletter & updates
-                </p>
-                <EmailCaptureWidget
-                  username={profile.username}
-                  buttonColor={profile.theme.buttonColor}
-                  buttonTextColor={profile.theme.buttonTextColor}
-                  buttonStyle={profile.theme.buttonStyle}
+              <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none transform-gpu will-change-transform">
+                <div
+                  className="absolute inset-0 bg-cover bg-center transform-gpu"
+                  style={{
+                    backgroundImage: `url(${profile.theme.backgroundImageUrl})`,
+                    filter: profile.theme.backgroundBlur ? `blur(${profile.theme.backgroundBlur}px)` : 'none',
+                    transform: profile.theme.backgroundBlur ? 'scale(1.08)' : 'none',
+                  }}
+                />
+                {/* Dimmer overlay for text contrast */}
+                <div
+                  className="absolute inset-0 transition-opacity duration-300"
+                  style={{
+                    backgroundColor: '#000000',
+                    opacity: typeof profile.theme.backgroundOverlay === 'number' ? profile.theme.backgroundOverlay : 0.35,
+                  }}
                 />
               </div>
             )}
-          </div>
+            <div className="w-full max-w-md text-center relative z-10">
+              <div className="relative w-24 h-24 mx-auto mb-4">
+                <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow opacity-30 blur-md"></div>
+                <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow"></div>
+                <motion.img
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.1, duration: 0.5 }}
+                  src={profile.avatarUrl}
+                  alt="Avatar"
+                  className="absolute inset-[3px] w-[calc(100%-6px)] h-[calc(100%-6px)] rounded-full object-cover shadow-2xl"
+                  style={{ border: `3px solid ${profile.theme.backgroundColor}` }}
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <motion.h1
+                initial={{ y: 15, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.2, duration: 0.4 }}
+                className="text-xl font-extrabold mb-1 tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent animate-gradient"
+              >
+                {profile.displayName}
+              </motion.h1>
+              <motion.p
+                initial={{ y: 10, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.25, duration: 0.4 }}
+                className="text-xs opacity-60 mb-4 font-semibold tracking-wide"
+              >
+                @{profile.username}
+              </motion.p>
+              <motion.p
+                initial={{ y: 15, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.3, duration: 0.4 }}
+                className="text-sm opacity-80 mb-6 max-w-xs mx-auto leading-relaxed whitespace-pre-wrap"
+              >
+                {profile.bio || "No bio yet."}
+              </motion.p>
+              {/* Creator Interactive Action Pills (UPI Tip, Contact, Save Contact) */}
+              {((profile.upiTip?.enabled && profile.upiTip?.upiId) || profile.contactFormEnabled || profile.vcard?.enabled) && (
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
+                  {profile.upiTip?.enabled && profile.upiTip?.upiId && (
+                    <button
+                      type="button"
+                      onClick={() => setShowUpiModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-current/20 bg-current/10 hover:bg-current/15 transition-all active:scale-95"
+                    >
+                      <Coffee size={13} aria-hidden="true" />
+                      <span>{profile.upiTip.label || 'Buy me a chai'}</span>
+                    </button>
+                  )}
+                  {profile.contactFormEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setShowContactModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-current/20 bg-current/10 hover:bg-current/15 transition-all active:scale-95"
+                    >
+                      <MessageSquare size={13} aria-hidden="true" />
+                      <span>Message</span>
+                    </button>
+                  )}
+                  {profile.vcard?.enabled && (
+                    <button
+                      type="button"
+                      onClick={() => downloadVCard(profile)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-current/20 bg-current/10 hover:bg-current/15 transition-all active:scale-95"
+                    >
+                      <UserPlus size={13} aria-hidden="true" />
+                      <span>Save Contact</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
-          <div className="mt-20 pt-12 border-t border-white/10">
-            <div className="flex justify-center gap-6 opacity-60 mb-6">
-              {profile.links.filter(l => l.isActive !== false).slice(0, 5).map((link, idx) => {
-                const Icon = ICON_MAP[link.icon] || Globe;
-                return <Icon key={idx} size={24} />;
-              })}
+              {/* Optimized Link Layout */}
+              <div className="space-y-6">
+                {/* Social Icons Row */}
+                {profile.links.filter(l => isLinkCurrentlyVisible(l) && l.type !== 'header' && !l.embed && (l.display === 'icon' || (l.display !== 'card' && profile.socialLinksStyle === 'grid' && l.icon !== 'globe'))).length > 0 && (
+                  <div className="flex flex-wrap justify-center gap-3 mb-6">
+                    {profile.links
+                      .filter(l => isLinkCurrentlyVisible(l) && l.type !== 'header' && !l.embed && (l.display === 'icon' || (l.display !== 'card' && profile.socialLinksStyle === 'grid' && l.icon !== 'globe')))
+                      .map((link, idx) => {
+                        const Icon = ICON_MAP[link.icon] || Globe;
+                        const animProps = getAnimationProps(link.animation, profile.theme.buttonColor);
+                        return (
+                          <motion.a
+                            key={idx}
+                            whileHover={{ scale: 1.15, y: -3, boxShadow: "0 10px 15px -3px rgba(99, 102, 241, 0.3)" }}
+                            whileTap={{ scale: 0.9 }}
+                            {...animProps}
+                            href={link.url}
+                            onClick={() => handleLinkClick(link)}
+                            target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
+                            rel="noopener noreferrer"
+                            className={`w-10 h-10 flex items-center justify-center transition-all relative group overflow-hidden ${getSocialIconStyleClasses(profile.theme.buttonStyle)}`}
+                            style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
+                            title={link.title}
+                          >
+                            <div className="absolute inset-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            {link.thumbnailUrl ? (
+                              <img src={link.thumbnailUrl} alt={link.title} className="w-5 h-5 rounded-full object-cover relative z-10" />
+                            ) : (
+                              <Icon size={18} className="relative z-10" />
+                            )}
+                          </motion.a>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {/* Primary Links & Bar Socials */}
+                <div className="space-y-4">
+                  {profile.links
+                    .filter(l => isLinkCurrentlyVisible(l) && (l.type === 'header' || l.embed || l.display === 'card' || (l.display !== 'icon' && (profile.socialLinksStyle === 'list' || l.icon === 'globe'))))
+                    .map((link, idx) => {
+                      if (link.type === 'header') {
+                        return (
+                          <div key={link.id || idx} className="flex items-center gap-3 pt-3 pb-1">
+                            <span className="h-px flex-1 bg-current opacity-15" />
+                            <span className="text-[11px] font-bold uppercase tracking-widest opacity-75">
+                              {link.title}
+                            </span>
+                            <span className="h-px flex-1 bg-current opacity-15" />
+                          </div>
+                        );
+                      }
+                      const Icon = ICON_MAP[link.icon] || Globe;
+                      const animProps = getAnimationProps(link.animation, profile.theme.buttonColor);
+
+                      // If interactive player is enabled, show ONLY the player without the card and icon
+                      if (link.embed && isEmbeddableUrl(link.url)) {
+                        return (
+                          <div key={link.id || idx} className="w-full my-1">
+                            <MediaEmbed url={link.url} title={link.title} autoplay={link.autoplay} embedType={link.embedType} />
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <motion.a
+                          key={idx}
+                          initial={{ opacity: 0, y: 20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          whileHover={{
+                            scale: 1.03,
+                            y: -3,
+                            boxShadow: "0 15px 30px -5px rgba(99, 102, 241, 0.25), 0 10px 15px -6px rgba(99, 102, 241, 0.25)",
+                            borderColor: "rgba(99, 102, 241, 0.4)"
+                          }}
+                          whileTap={{ scale: 0.98 }}
+                          transition={{ delay: 0.15 + Math.min(idx * 0.035, 0.28), duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                          {...animProps}
+                          href={link.lockPin ? '#' : link.url}
+                          onClick={(e) => {
+                            if (link.lockPin) {
+                              e.preventDefault();
+                              setPinGateLink(link);
+                              return;
+                            }
+                            handleLinkClick(link);
+                          }}
+                          target={link.lockPin || /^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
+                          rel="noopener noreferrer"
+                          className={`block w-full px-3.5 py-4 transition-transform duration-200 flex items-center justify-between group overflow-hidden relative transform-gpu ${getButtonStyleClasses(profile.theme.buttonStyle)}`}
+                          style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
+                        >
+                          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
+                          <div className="flex items-center gap-3 relative z-10 w-full min-w-0">
+                            {link.thumbnailUrl ? (
+                              <img src={link.thumbnailUrl} alt={link.title} className="w-7 h-7 rounded-lg object-cover shadow-sm shrink-0" />
+                            ) : (
+                              <Icon size={18} className="drop-shadow-sm shrink-0" />
+                            )}
+                            <div className="text-left min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <p className="font-bold text-sm tracking-tight drop-shadow-sm leading-tight truncate">{link.title}</p>
+                                {link.badge && link.badge !== 'none' && (
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-current/15 shrink-0">
+                                    {link.badge}
+                                  </span>
+                                )}
+                              </div>
+                              {link.description && (
+                                <p className="text-[11.5px] opacity-80 mt-1 whitespace-pre-wrap leading-tight text-left break-words">{link.description}</p>
+                              )}
+                            </div>
+                            {link.lockPin ? (
+                              <Lock size={14} className="opacity-65 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" aria-hidden="true" />
+                            ) : (
+                              <ExternalLink size={14} className="opacity-40 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" aria-hidden="true" />
+                            )}
+                          </div>
+                        </motion.a>
+                      );
+                    })}
+                </div>
+
+                {/* Email Capture Widget in Public Profile */}
+                {profile.emailCaptureEnabled && (
+                  <div className="mt-8 p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
+                    <p className="text-xs font-bold mb-2.5 text-center opacity-90">
+                      Join my newsletter & updates
+                    </p>
+                    <EmailCaptureWidget
+                      username={profile.username}
+                      buttonColor={profile.theme.buttonColor}
+                      buttonTextColor={profile.theme.buttonTextColor}
+                      buttonStyle={profile.theme.buttonStyle}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-20 pt-12 border-t border-current/15">
+                <div className="flex justify-center gap-6 opacity-60 mb-6">
+                  {profile.links.filter(l => l.isActive !== false).slice(0, 5).map((link, idx) => {
+                    const Icon = ICON_MAP[link.icon] || Globe;
+                    return <Icon key={idx} size={24} />;
+                  })}
+                </div>
+                {!profile.hideBranding && (
+                  <a
+                    href="https://link-flow-program.vercel.app/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs uppercase tracking-[0.2em] opacity-40 hover:opacity-80 transition-opacity font-extrabold relative z-10 hover:underline cursor-pointer inline-block"
+                  >
+                    Powered by LinkFlow
+                  </a>
+                )}
+              </div>
             </div>
-            <a
-              href="https://link-flow-program.vercel.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs uppercase tracking-[0.2em] opacity-40 hover:opacity-80 transition-opacity font-extrabold relative z-10 hover:underline cursor-pointer inline-block"
-            >
-              Powered by LinkFlow
-            </a>
-          </div>
-        </div>
-      </motion.div>
+
+            <PinGateModal
+              isOpen={Boolean(pinGateLink)}
+              linkTitle={pinGateLink?.title || ''}
+              expectedPin={pinGateLink?.lockPin || ''}
+              onClose={() => setPinGateLink(null)}
+              onUnlock={() => {
+                if (!pinGateLink) return;
+                handleLinkClick(pinGateLink);
+                window.open(pinGateLink.url, '_blank', 'noopener,noreferrer');
+              }}
+            />
+
+            <UpiTipModal
+              isOpen={showUpiModal}
+              onClose={() => setShowUpiModal(false)}
+              upiId={profile.upiTip?.upiId || ''}
+              label={profile.upiTip?.label || 'Buy me a chai'}
+              displayName={profile.displayName || profile.username}
+            />
+
+            <ContactInquiryModal
+              isOpen={showContactModal}
+              onClose={() => setShowContactModal(false)}
+              username={profile.username}
+              displayName={profile.displayName}
+            />
+          </motion.div>
         )}
       </AnimatePresence>
     );
@@ -1914,175 +2288,315 @@ export default function App() {
         transition={{ duration: 0.4 }}
         className="w-full min-h-screen"
       >
-        <LandingPage 
-          onLogin={handleLogin} 
-          loginError={loginError || undefined} 
-          clearLoginError={() => setLoginError(null)} 
+        <LandingPage
+          onLogin={handleLogin}
+          loginError={loginError || undefined}
+          clearLoginError={() => setLoginError(null)}
         />
       </motion.div>
     );
   }
 
   return (
-    <div className={`relative min-h-screen font-sans selection:bg-indigo-500 selection:text-white pb-20 transition-colors duration-200 ${
-      isDark ? 'bg-[#070a13] text-slate-100' : 'bg-[#f8fafc] text-slate-900'
-    }`}>
+    <div className={`relative min-h-screen font-sans selection:bg-indigo-500 selection:text-white pb-20 transition-colors duration-200 ${isDark ? 'bg-[#070a13] text-slate-100' : 'bg-[#f8fafc] text-slate-900'
+      }`}>
       {/* Dynamic Background Radial Glows */}
       <div className={`absolute top-[-10%] left-[-10%] w-[50%] aspect-square rounded-full blur-[150px] pointer-events-none transition-colors duration-500 ${isDark ? 'bg-indigo-900/10' : 'bg-indigo-200/40'}`} />
       <div className={`absolute bottom-[20%] right-[-10%] w-[45%] aspect-square rounded-full blur-[120px] pointer-events-none transition-colors duration-500 ${isDark ? 'bg-purple-900/8' : 'bg-purple-200/30'}`} />
       <div className={`absolute inset-0 bg-[linear-gradient(to_right,#1f293703_1px,transparent_1px),linear-gradient(to_bottom,#1f293703_1px,transparent_1px)] bg-[size:3rem_3rem] pointer-events-none ${isDark ? 'opacity-40' : 'opacity-25 invert'}`} />
 
-      <nav className={`fixed top-0 left-0 right-0 h-16 backdrop-blur-xl z-50 px-6 flex items-center justify-between shadow-lg transition-colors duration-200 ${
-        isDark ? 'bg-slate-950/60 border-b border-white/5' : 'bg-white/85 border-b border-slate-200/80 shadow-slate-200/50'
-      }`}>
+      <nav
+        aria-label="Primary"
+        className="fixed top-0 left-0 right-0 h-16 bg-background/80 backdrop-blur-xl border-b border-border z-50 px-4 sm:px-6 flex items-center justify-between gap-2 shadow-sm transition-colors duration-200"
+      >
         <div className="flex items-center gap-2.5 shrink-0">
           <img
             src="/favicon.png"
             alt="LinkFlow Logo"
-            className="w-9 h-9 rounded-xl shadow-lg border border-white/10 object-cover"
+            className="w-9 h-9 rounded-xl shadow-sm border border-border object-cover"
           />
-          <span className={`font-extrabold text-xl tracking-tight hidden sm:block bg-gradient-to-r bg-clip-text text-transparent ${
-            isDark ? 'from-white to-slate-400' : 'from-slate-950 to-slate-700'
-          }`}>LinkFlow</span>
+          <span className="font-extrabold text-xl tracking-tight hidden sm:block text-foreground">
+            LinkFlow
+          </span>
         </div>
 
-        <div className={`flex items-center gap-1 sm:gap-2 p-1 rounded-full lg:hidden border ${
-          isDark ? 'bg-slate-950/50 border-white/5' : 'bg-slate-100 border-slate-200'
-        }`}>
+        <div
+          role="group"
+          aria-label="Workspace view"
+          className="flex items-center gap-1 p-1 rounded-full lg:hidden bg-secondary border border-border shrink-0"
+        >
           <button
+            type="button"
             onClick={() => handleSetView('edit')}
-            className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-all duration-200 flex items-center gap-2 ${view === 'edit'
-              ? 'bg-gradient-to-r from-indigo-600 to-purple-600 shadow-md text-white scale-100'
-              : 'text-slate-400 hover:text-white hover:bg-white/5'
+            aria-pressed={view === 'edit'}
+            aria-label="Editor view"
+            className={`h-9 px-3 sm:px-4 rounded-full text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === 'edit'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
               }`}
           >
-            <Edit3 size={14} className="sm:w-4 sm:h-4" /> <span className="hidden sm:inline">Editor</span>
+            <Edit3 size={14} className="sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Editor</span>
           </button>
           <button
+            type="button"
             onClick={() => handleSetView('preview')}
-            className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-all duration-200 flex items-center gap-2 ${view === 'preview'
-              ? 'bg-gradient-to-r from-indigo-600 to-purple-600 shadow-md text-white scale-100'
-              : 'text-slate-400 hover:text-white hover:bg-white/5'
+            aria-pressed={view === 'preview'}
+            aria-label="Preview view"
+            className={`h-9 px-3 sm:px-4 rounded-full text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${view === 'preview'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
               }`}
           >
-            <Eye size={14} className="sm:w-4 sm:h-4" /> <span className="hidden sm:inline">Preview</span>
+            <Eye size={14} className="sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Preview</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <div className="hidden lg:flex flex-col items-end gap-0.5 mr-2">
-            <span className="text-[9px] text-slate-500 font-bold uppercase tracking-widest">Public Link</span>
+            <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-widest">
+              Public Link
+            </span>
             <a
               href={`/${profile.username}`}
               target="_blank"
               rel="noopener noreferrer"
-              className={`text-xs font-bold flex items-center gap-1.5 group px-3 py-1.5 rounded-full border transition-all ${
-                isDark
-                  ? 'text-indigo-400 hover:text-indigo-300 bg-indigo-500/5 border-indigo-500/10 hover:bg-indigo-500/10'
-                  : 'text-indigo-600 hover:text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100 shadow-sm'
-              }`}
+              className="text-xs font-semibold flex items-center gap-1.5 group px-3 py-1 rounded-full bg-secondary border border-border text-primary hover:bg-accent transition-colors"
             >
               link-flow-program.vercel.app/{profile.username || '...'}
-              <ExternalLink size={10} className="group-hover:scale-110 transition-transform" />
+              <ExternalLink size={10} className="group-hover:scale-110 transition-transform" aria-hidden="true" />
             </a>
           </div>
 
+          {/* Desktop Actions */}
           <div className="hidden md:flex items-center gap-2">
             {user && (
               <>
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => setShowQRModal(true)}
-                  className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center gap-2 border ${
-                    isDark
-                      ? 'bg-slate-900 border-white/10 text-slate-200 hover:bg-slate-800'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
-                  }`}
+                  className="h-10 px-3.5 text-xs"
                   title="Generate QR Code"
                 >
-                  <QrCode size={14} className="text-indigo-400" />
+                  <QrCode size={14} className="text-primary" aria-hidden="true" />
                   <span>QR Code</span>
-                </button>
-                <button
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={handleCopyLink}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center gap-2 border ${
-                    isDark
-                      ? 'bg-slate-900 border-white/10 text-slate-200 hover:bg-slate-800'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm'
-                  }`}
+                  className="h-10 px-4 text-xs"
                 >
-                  {isCopying ? <Check size={14} className="text-green-400" /> : <Share2 size={14} />}
+                  {isCopying ? (
+                    <Check size={14} className="text-emerald-500" aria-hidden="true" />
+                  ) : (
+                    <Share2 size={14} aria-hidden="true" />
+                  )}
                   <span>{isCopying ? 'Copied!' : 'Share'}</span>
-                </button>
+                </Button>
               </>
             )}
             <ThemeToggleButton />
-            <button
+            <Button
+              type="button"
               onClick={handleSave}
               disabled={isSaving || !user}
-              className={`${isSavedSuccessfully ? 'bg-green-600' : 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500'
-                } text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center gap-2 disabled:opacity-50 min-w-[85px] justify-center hover:shadow-lg hover:shadow-indigo-600/20`}
+              className={`relative h-10 px-5 text-xs min-w-24 ${isSavedSuccessfully ? 'bg-emerald-600 hover:bg-emerald-600 text-white' : ''
+                }`}
             >
+              {hasUnsavedChanges && !isSaving && !isSavedSuccessfully && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-300 animate-pulse shrink-0"
+                  title="Unsaved changes"
+                />
+              )}
               {isSavedSuccessfully ? (
                 <>
-                  <Check size={14} />
+                  <Check size={14} aria-hidden="true" />
                   <span>Saved!</span>
                 </>
               ) : (
                 <>
-                  <Save size={14} className={isSaving ? 'animate-pulse' : ''} />
-                  <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                  <Save size={14} className={isSaving ? 'animate-pulse' : ''} aria-hidden="true" />
+                  <span>{isSaving ? 'Saving...' : hasUnsavedChanges ? 'Save*' : 'Save'}</span>
                 </>
               )}
-            </button>
+            </Button>
           </div>
 
+          {/* Desktop User Profile & Logout */}
           {user ? (
-            <div className="flex items-center gap-2 sm:gap-3">
-              <img src={user.photoURL || ''} alt={user.displayName || ''} className="w-9 h-9 rounded-full border border-white/10 shrink-0 object-cover" />
-              <button
+            <div className="hidden md:flex items-center gap-2">
+              <Avatar className="border border-border">
+                <AvatarImage src={user.photoURL || ''} alt={user.displayName || ''} />
+                <AvatarFallback>{(user.displayName || profile.name || 'U')[0]}</AvatarFallback>
+              </Avatar>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={handleLogout}
-                className="text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-full transition-all duration-200 p-2.5 active:scale-90"
+                aria-label="Logout"
+                className="rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                 title="Logout"
               >
-                <LogOut size={18} />
-              </button>
+                <LogOut size={18} aria-hidden="true" />
+              </Button>
             </div>
           ) : (
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={handleLogin}
-              className="flex items-center gap-2 text-slate-400 hover:text-white font-bold text-xs sm:text-sm bg-white/5 border border-white/10 px-4 py-2 rounded-xl transition-all"
+              className="hidden md:inline-flex"
             >
-              <LogIn size={18} /> <span className="hidden sm:inline">Sign In</span>
-            </button>
+              <LogIn size={16} aria-hidden="true" />
+              <span>Sign In</span>
+            </Button>
           )}
 
-          {/* Mobile Actions Menu (Visible only on small screens) */}
-          <div className="md:hidden flex items-center gap-1">
-            <ThemeToggleButton />
-            {user && (
+          {/* Mobile Actions: Primary Save + shadcn/ui DropdownMenu */}
+          <div className="md:hidden flex items-center gap-1.5">
+            {user ? (
               <>
-                <button
-                  onClick={() => setShowQRModal(true)}
-                  className="p-2.5 text-slate-400 hover:text-white"
-                  title="QR Code"
-                >
-                  <QrCode size={18} className="text-indigo-400" />
-                </button>
-                <button
-                  onClick={handleCopyLink}
-                  className="p-2.5 text-slate-400 hover:text-white"
-                  title="Share Profile"
-                >
-                  {isCopying ? <Check size={18} className="text-green-400" /> : <Share2 size={18} />}
-                </button>
-                <button
+                <Button
+                  type="button"
+                  size="sm"
                   onClick={handleSave}
                   disabled={isSaving}
-                  className={`p-2.5 transition-colors ${isSavedSuccessfully ? 'text-green-500' : 'text-indigo-400'} hover:opacity-80 disabled:opacity-50`}
-                  title="Save Changes"
+                  aria-label={isSavedSuccessfully ? 'Saved' : isSaving ? 'Saving changes' : 'Save changes'}
+                  className={`h-10 px-3 text-xs ${isSavedSuccessfully ? 'bg-emerald-600 hover:bg-emerald-600 text-white' : ''
+                    }`}
                 >
-                  {isSavedSuccessfully ? <Check size={18} /> : <Save size={18} className={isSaving ? 'animate-pulse' : ''} />}
-                </button>
+                  {hasUnsavedChanges && !isSaving && !isSavedSuccessfully && (
+                    <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse shrink-0" />
+                  )}
+                  {isSavedSuccessfully ? (
+                    <>
+                      <Check size={14} aria-hidden="true" />
+                      <span>Saved</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={14} className={isSaving ? 'animate-pulse' : ''} aria-hidden="true" />
+                      <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                    </>
+                  )}
+                </Button>
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label="Open account and tools menu"
+                      className="h-10 rounded-full pl-1 pr-2 gap-1.5"
+                    >
+                      <Avatar className="h-7 w-7 border border-border">
+                        <AvatarImage src={user.photoURL || ''} alt={user.displayName || 'User avatar'} />
+                        <AvatarFallback>
+                          <Menu size={14} aria-hidden="true" />
+                        </AvatarFallback>
+                      </Avatar>
+                      <ChevronDown size={14} className="text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+
+                  <DropdownMenuContent align="end" className="w-72">
+                    <DropdownMenuLabel className="p-2.5 rounded-xl bg-secondary/70 mb-1 font-normal">
+                      <div className="flex items-center gap-2.5 mb-2">
+                        <Avatar className="h-9 w-9 border border-border">
+                          <AvatarImage src={user.photoURL || ''} alt={user.displayName || ''} />
+                          <AvatarFallback>{(user.displayName || profile.name || 'U')[0]}</AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-foreground truncate">
+                            {user.displayName || profile.name || 'Creator'}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground truncate">
+                            @{profile.username || 'username'}
+                          </p>
+                        </div>
+                      </div>
+                      <a
+                        href={`/${profile.username}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full h-9 px-2.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-2 bg-background border border-border text-primary hover:bg-accent transition-colors"
+                      >
+                        <span className="truncate">
+                          link-flow-program.vercel.app/{profile.username || '...'}
+                        </span>
+                        <ExternalLink size={12} className="shrink-0" aria-hidden="true" />
+                      </a>
+                    </DropdownMenuLabel>
+
+                    <DropdownMenuItem
+                      onSelect={(e) => {
+                        e.preventDefault();
+                        handleCopyLink();
+                      }}
+                      className="h-11 justify-between"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {isCopying ? (
+                          <Check size={16} className="text-emerald-500" aria-hidden="true" />
+                        ) : (
+                          <Share2 size={16} className="text-primary" aria-hidden="true" />
+                        )}
+                        <span>{isCopying ? 'Link Copied!' : 'Share Profile Link'}</span>
+                      </span>
+                      <Copy size={13} className="text-muted-foreground" aria-hidden="true" />
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem onSelect={() => setShowQRModal(true)} className="h-11">
+                      <QrCode size={16} className="text-primary" aria-hidden="true" />
+                      <span>QR Code</span>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem
+                      onSelect={(e) => {
+                        e.preventDefault();
+                        toggleTheme();
+                      }}
+                      className="h-11 justify-between"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {isDark ? (
+                          <Moon size={16} className="text-amber-400" aria-hidden="true" />
+                        ) : (
+                          <Sun size={16} className="text-amber-500" aria-hidden="true" />
+                        )}
+                        <span>Appearance</span>
+                      </span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground">
+                        {isDark ? 'Dark' : 'Light'}
+                      </span>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem
+                      onSelect={handleLogout}
+                      className="h-11 text-destructive focus:text-destructive focus:bg-destructive/10"
+                    >
+                      <LogOut size={16} aria-hidden="true" />
+                      <span>Sign Out</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            ) : (
+              <>
+                <ThemeToggleButton className="h-10 w-10 justify-center" />
+                <Button type="button" size="sm" onClick={handleLogin} className="h-10 px-3.5 text-xs">
+                  <LogIn size={15} aria-hidden="true" />
+                  <span>Sign In</span>
+                </Button>
               </>
             )}
           </div>
@@ -2120,9 +2634,8 @@ export default function App() {
 
               <div className={`space-y-6 transition-all duration-300 ${isFetching ? 'opacity-20 pointer-events-none scale-[0.98] blur-[2px]' : 'opacity-100'}`}>
                 {/* Editor Tab Navigation */}
-                <div className={`flex items-center justify-between overflow-x-auto scrollbar-hide p-1.5 rounded-2xl gap-1 mb-6 border ${
-                  isDark ? 'bg-slate-950/40 border-white/5' : 'bg-white border-slate-200/90 shadow-sm'
-                }`}>
+                <div className={`flex items-center justify-between overflow-x-auto scrollbar-hide p-1.5 rounded-2xl gap-1 mb-6 border ${isDark ? 'bg-slate-950/40 border-white/5' : 'bg-white border-slate-200/90 shadow-sm'
+                  }`}>
                   {[
                     { id: 'links', label: 'Links', icon: Link },
                     { id: 'profile', label: 'Profile', icon: User },
@@ -2136,13 +2649,12 @@ export default function App() {
                       <button
                         key={tab.id}
                         onClick={() => setEditorTab(tab.id as any)}
-                        className={`flex-1 flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-xs font-bold transition-all duration-200 min-w-[90px] sm:min-w-0 ${
-                          isActive
-                            ? 'bg-gradient-to-r from-indigo-600 to-purple-600 shadow-md text-white scale-100 border border-indigo-500/25'
-                            : isDark
+                        className={`flex-1 flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-xs font-bold transition-all duration-200 min-w-[90px] sm:min-w-0 ${isActive
+                          ? 'bg-gradient-to-r from-indigo-600 to-purple-600 shadow-md text-white scale-100 border border-indigo-500/25'
+                          : isDark
                             ? 'text-slate-400 hover:text-white hover:bg-white/5 border border-transparent'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 border border-transparent'
-                        }`}
+                          }`}
                       >
                         <Icon size={14} className="shrink-0" />
                         <span>{tab.label}</span>
@@ -2161,65 +2673,116 @@ export default function App() {
                     className="space-y-6"
                   >
                     {editorTab === 'links' && (
-                      <section className={`p-4 sm:p-8 rounded-2xl sm:rounded-3xl border backdrop-blur-xl relative overflow-hidden group transition-all duration-300 ${
-                        isDark 
-                          ? 'bg-slate-900/30 border-white/10 shadow-2xl hover:border-white/15' 
-                          : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'
-                      }`}>
-                        <div className="flex items-center justify-between mb-6">
+                      <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-border bg-background/70 backdrop-blur-xl relative overflow-hidden shadow-sm transition-colors duration-200">
+                        <div className="flex items-center justify-between gap-3 mb-5">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0 shadow-inner">
-                              <Link size={20} />
+                            <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                              <Link size={18} aria-hidden="true" />
                             </div>
-                            <h2 className={`text-lg font-extrabold tracking-tight font-sans ${isDark ? 'text-white' : 'text-slate-900'}`}>Manage Links</h2>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+                                  Manage Links
+                                </h2>
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-secondary text-muted-foreground border border-border">
+                                  {profile.links.length}
+                                </span>
+                              </div>
+                              <p className="text-xs text-muted-foreground hidden sm:block">
+                                Add, edit, and drag to reorder your profile links
+                              </p>
+                            </div>
                           </div>
-                          <button
-                            onClick={() => {
-                              const newId = `link-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 5)}`;
-                              setProfile({
-                                ...profile,
-                                links: [
-                                  ...profile.links,
-                                  { id: newId, title: 'New Link', url: '', icon: 'globe', isActive: true, display: 'card' }
-                                ]
-                              });
-                              setExpandedLinkId(newId);
-                            }}
-                            className="text-indigo-400 hover:bg-indigo-500/10 p-2.5 rounded-xl border border-white/5 transition-all"
-                            title="Add New Link"
-                          >
-                            <Plus size={20} />
-                          </button>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                const newId = `header-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 5)}`;
+                                setProfile({
+                                  ...profile,
+                                  links: [
+                                    ...profile.links,
+                                    { id: newId, type: 'header', title: 'New Section', url: '', icon: 'globe', isActive: true, display: 'card' }
+                                  ]
+                                });
+                              }}
+                              className="h-9 px-3 rounded-xl text-xs font-semibold"
+                              title="Add Section Header"
+                            >
+                              <Heading size={14} aria-hidden="true" />
+                              <span className="hidden sm:inline">Section</span>
+                            </Button>
+
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                const newId = `link-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 5)}`;
+                                setProfile({
+                                  ...profile,
+                                  links: [
+                                    ...profile.links,
+                                    { id: newId, type: 'link', title: 'New Link', url: '', icon: 'globe', isActive: true, display: 'card', badge: 'none' }
+                                  ]
+                                });
+                                setExpandedLinkId(newId);
+                              }}
+                              className="h-9 px-3.5 rounded-xl text-xs font-semibold"
+                              title="Add New Link"
+                            >
+                              <Plus size={16} aria-hidden="true" />
+                              <span className="hidden sm:inline">Add Link</span>
+                            </Button>
+                          </div>
                         </div>
+
                         <div className="space-y-4">
-                          {/* Real-time Link Preview (Icon-only) */}
+                          {/* Real-time Quick Preview Strip */}
                           {profile.links.length > 0 && (
-                            <div className="flex flex-wrap gap-2 p-3 bg-slate-950/40 rounded-2xl border border-dashed border-white/10 mb-2">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest w-full mb-1">Quick Preview</span>
-                              {profile.links.map((link, idx) => {
-                                const Icon = ICON_MAP[link.icon] || Globe;
-                                return (
-                                  <div
-                                    key={idx}
-                                    className="w-8 h-8 rounded-lg flex items-center justify-center shadow-sm"
-                                    style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
-                                    title={link.title}
-                                  >
-                                    <Icon size={16} />
-                                  </div>
-                                );
-                              })}
+                            <div className="p-3 bg-secondary/50 rounded-2xl border border-border space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                                  Quick Preview
+                                </span>
+                                <span className="text-[11px] text-muted-foreground">
+                                  Tap icon to edit
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {profile.links.filter(l => l.type !== 'header').map((link, idx) => {
+                                  const Icon = ICON_MAP[link.icon] || Globe;
+                                  const linkKey = link.id || String(idx);
+                                  const isSelected = expandedLinkId === linkKey;
+                                  return (
+                                    <button
+                                      key={linkKey}
+                                      type="button"
+                                      onClick={() => setExpandedLinkId(isSelected ? null : linkKey)}
+                                      className={`w-8 h-8 rounded-lg flex items-center justify-center shadow-xs transition-all hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isSelected ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105' : ''
+                                        } ${link.isActive === false ? 'opacity-40' : ''}`}
+                                      style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
+                                      title={link.title || 'Untitled Link'}
+                                      aria-label={`Edit ${link.title || 'Untitled Link'}`}
+                                    >
+                                      <Icon size={15} aria-hidden="true" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
                           )}
 
                           {profile.links.length > 1 && (
-                            <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-300 mb-2 shadow-sm">
-                              <span className="flex items-center gap-1.5 font-bold">
-                                <GripVertical size={14} className="text-indigo-400 shrink-0" />
-                                Press & hold or drag handle to reorder
+                            <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+                              <span className="flex items-center gap-1.5 font-medium">
+                                <GripVertical size={14} className="text-primary shrink-0" aria-hidden="true" />
+                                Press &amp; hold or drag handle to reorder
                               </span>
-                              <span className="text-[10px] text-slate-400 hidden sm:inline font-medium">
-                                Screen auto-scrolls when dragged near edges
+                              <span className="text-[11px] hidden sm:inline">
+                                Auto-scrolls near edges
                               </span>
                             </div>
                           )}
@@ -2267,11 +2830,10 @@ export default function App() {
                     )}
 
                     {editorTab === 'profile' && (
-                      <section className={`p-4 sm:p-8 rounded-2xl sm:rounded-3xl border backdrop-blur-xl relative overflow-hidden group transition-all duration-300 ${
-                        isDark 
-                          ? 'bg-slate-900/30 border-white/10 shadow-2xl hover:border-white/15' 
-                          : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'
-                      }`}>
+                      <section className={`p-4 sm:p-8 rounded-2xl sm:rounded-3xl border backdrop-blur-xl relative overflow-hidden group transition-all duration-300 ${isDark
+                        ? 'bg-slate-900/30 border-white/10 shadow-2xl hover:border-white/15'
+                        : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'
+                        }`}>
                         <div className="flex items-center gap-3 mb-6">
                           <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0 shadow-inner">
                             <User size={20} />
@@ -2315,11 +2877,10 @@ export default function App() {
                                   type="text"
                                   value={profile.displayName}
                                   onChange={(e) => setProfile({ ...profile, displayName: e.target.value })}
-                                  className={`w-full px-4 py-3 border rounded-2xl outline-none transition-all font-medium ${
-                                    isDark 
-                                      ? 'bg-slate-950/60 border-white/10 text-white placeholder:text-slate-700 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20' 
-                                      : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 shadow-sm'
-                                  }`}
+                                  className={`w-full px-4 py-3 border rounded-2xl outline-none transition-all font-medium ${isDark
+                                    ? 'bg-slate-950/60 border-white/10 text-white placeholder:text-slate-700 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20'
+                                    : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 shadow-sm'
+                                    }`}
                                   placeholder="Your Name"
                                 />
                               </div>
@@ -2346,11 +2907,10 @@ export default function App() {
                             <textarea
                               value={profile.bio}
                               onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
-                              className={`w-full px-4 py-3 border rounded-2xl outline-none transition-all h-28 resize-none text-sm leading-relaxed ${
-                                isDark 
-                                  ? 'bg-slate-950/60 border-white/10 text-white placeholder:text-slate-700 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20' 
-                                  : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 shadow-sm'
-                              }`}
+                              className={`w-full px-4 py-3 border rounded-2xl outline-none transition-all h-28 resize-none text-sm leading-relaxed ${isDark
+                                ? 'bg-slate-950/60 border-white/10 text-white placeholder:text-slate-700 focus:border-indigo-500/50 focus:ring-2 focus:ring-indigo-500/20'
+                                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 shadow-sm'
+                                }`}
                               placeholder="Tell the world about yourself..."
                             />
                           </div>
@@ -2380,7 +2940,7 @@ export default function App() {
                               <Sparkles size={13} className="text-indigo-400" />
                             </button>
                           </div>
-                          
+
                           <div>
                             <div className="flex items-center justify-between mb-3.5">
                               <label className={`text-xs font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'} uppercase tracking-widest`}>Featured Quick Select</label>
@@ -2394,11 +2954,10 @@ export default function App() {
                                     key={tpl.id}
                                     type="button"
                                     onClick={() => setProfile({ ...profile, theme: { ...tpl.theme } })}
-                                    className={`group relative flex flex-col items-center gap-2 p-2.5 rounded-2xl border transition-all text-left overflow-hidden ${
-                                      active
-                                        ? 'border-indigo-500 bg-indigo-500/10 ring-2 ring-indigo-500/40 shadow-lg'
-                                        : isDark ? 'border-white/10 bg-slate-950/40 hover:border-indigo-500/40 hover:bg-white/5' : 'border-slate-200 bg-slate-50 hover:border-indigo-500/40 hover:bg-slate-100'
-                                    }`}
+                                    className={`group relative flex flex-col items-center gap-2 p-2.5 rounded-2xl border transition-all text-left overflow-hidden ${active
+                                      ? 'border-indigo-500 bg-indigo-500/10 ring-2 ring-indigo-500/40 shadow-lg'
+                                      : isDark ? 'border-white/10 bg-slate-950/40 hover:border-indigo-500/40 hover:bg-white/5' : 'border-slate-200 bg-slate-50 hover:border-indigo-500/40 hover:bg-slate-100'
+                                      }`}
                                   >
                                     <div
                                       className="w-full aspect-[4/3] rounded-xl shadow-inner flex flex-col justify-center items-center gap-1.5 p-2 relative overflow-hidden border border-white/5"
@@ -2407,11 +2966,10 @@ export default function App() {
                                       {/* Floating Badge on top-left of preview */}
                                       {tpl.badge && (
                                         <div className="absolute top-1.5 left-1.5 z-10 pointer-events-none">
-                                          <span className={`text-[8.5px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-tight shadow-sm ${
-                                            tpl.badge === 'Default'
-                                              ? 'bg-emerald-500 text-white shadow-emerald-500/30'
-                                              : 'bg-indigo-600 text-white shadow-indigo-600/30'
-                                          }`}>
+                                          <span className={`text-[8.5px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-tight shadow-sm ${tpl.badge === 'Default'
+                                            ? 'bg-emerald-500 text-white shadow-emerald-500/30'
+                                            : 'bg-indigo-600 text-white shadow-indigo-600/30'
+                                            }`}>
                                             {tpl.badge}
                                           </span>
                                         </div>
@@ -2446,45 +3004,138 @@ export default function App() {
                         </section>
 
                         {/* 2. Card & Button Shape */}
-                        <section className={`${isDark ? 'bg-slate-900/30 border-white/10 hover:border-white/15' : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'} p-4 sm:p-8 rounded-2xl sm:rounded-3xl border backdrop-blur-xl transition-all duration-300 relative overflow-hidden group`}>
-                          <div className="flex items-center gap-3 mb-6">
-                            <div className="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 shrink-0 shadow-inner">
-                              <Sliders size={20} />
+                        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-border bg-background/70 backdrop-blur-xl shadow-sm transition-colors duration-200">
+                          <div className="flex items-center gap-3 mb-5">
+                            <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                              <Sliders size={18} aria-hidden="true" />
                             </div>
                             <div>
-                              <h2 className={`text-lg font-extrabold ${isDark ? 'text-white' : 'text-slate-900'} tracking-tight`}>Card & Button Shape</h2>
-                              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Geometry and outline for links & social icons</p>
+                              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+                                Card &amp; Button Shape
+                              </h2>
+                              <p className="text-xs text-muted-foreground">
+                                Geometry and outline for links &amp; social icons
+                              </p>
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                          <div
+                            role="radiogroup"
+                            aria-label="Card and button shape"
+                            className="grid grid-cols-2 sm:grid-cols-5 gap-2.5"
+                          >
                             {[
-                              { id: 'rounded', name: 'Rounded', desc: 'Classic 12px', preview: 'rounded-xl' },
+                              { id: 'rounded', name: 'Rounded', desc: 'Classic 12px', preview: 'rounded-lg' },
                               { id: 'pill', name: 'Pill', desc: 'Capsule Round', preview: 'rounded-full' },
                               { id: 'sharp', name: 'Sharp', desc: 'Modern Box', preview: 'rounded-none' },
-                              { id: 'glass', name: 'Glass', desc: 'Frosted Outline', preview: 'rounded-2xl border-white/40' },
-                              { id: 'shadow', name: 'Brutal', desc: '3D Pop Shadow', preview: 'rounded-xl shadow-[3px_3px_0px_#6366f1]' },
+                              { id: 'glass', name: 'Glass', desc: 'Frosted Outline', preview: 'rounded-lg border-dashed bg-white/15 backdrop-blur-xs' },
+                              { id: 'shadow', name: 'Brutal', desc: '3D Pop Shadow', preview: 'rounded-lg shadow-[3px_3px_0px_currentColor]' },
                             ].map((shape) => {
                               const isSelected = (profile.theme.buttonStyle || 'rounded') === shape.id;
                               return (
                                 <button
                                   key={shape.id}
                                   type="button"
+                                  role="radio"
+                                  aria-checked={isSelected}
                                   onClick={() => setProfile({ ...profile, theme: { ...profile.theme, buttonStyle: shape.id as any } })}
-                                  className={`flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all text-center group ${
-                                    isSelected
-                                      ? 'border-indigo-500 bg-indigo-500/10 shadow-lg shadow-indigo-500/10 ring-1 ring-indigo-500/40'
-                                      : isDark ? 'border-white/5 bg-slate-950/40 hover:border-white/20 hover:bg-white/5' : 'border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-slate-100'
-                                  }`}
+                                  className={`last:col-span-2 sm:last:col-span-1 flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] ${isSelected
+                                    ? 'border-primary bg-primary/10 ring-1 ring-primary/40 shadow-sm'
+                                    : 'border-border bg-secondary/40 hover:border-primary/40 hover:bg-secondary/70'
+                                    }`}
                                 >
                                   <div className="w-full h-8 flex items-center justify-center">
-                                    <div className={`w-14 h-6 border-2 ${isSelected ? 'border-indigo-400 bg-indigo-500/30' : isDark ? 'border-slate-500 bg-slate-800/60' : 'border-slate-300 bg-slate-200'} ${shape.preview} transition-all`} />
+                                    <div
+                                      className={`w-14 h-6 border-2 transition-all ${isSelected
+                                        ? 'border-primary bg-primary/25 text-primary'
+                                        : 'border-muted-foreground/50 bg-background/60 text-muted-foreground/60'
+                                        } ${shape.preview}`}
+                                    />
                                   </div>
-                                  <span className={`text-xs font-bold ${isSelected ? (isDark ? 'text-indigo-300' : 'text-indigo-600') : (isDark ? 'text-slate-200' : 'text-slate-700')}`}>{shape.name}</span>
-                                  <span className={`text-[10px] ${isDark ? 'text-slate-500' : 'text-slate-400'} font-medium`}>{shape.desc}</span>
+                                  <span className={`text-xs font-semibold ${isSelected ? 'text-primary' : 'text-foreground'}`}>
+                                    {shape.name}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {shape.desc}
+                                  </span>
                                 </button>
                               );
                             })}
+                          </div>
+                        </section>
+
+                        {/* 2.5 Font Pairing & Background Gradient */}
+                        <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-border bg-background/70 backdrop-blur-xl shadow-sm space-y-5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                              <Type size={18} aria-hidden="true" />
+                            </div>
+                            <div>
+                              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+                                Typography &amp; Gradient
+                              </h2>
+                              <p className="text-xs text-muted-foreground">
+                                Choose your profile font style and optional gradient backdrop
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Font Pairing */}
+                          <div className="space-y-2">
+                            <span className="text-xs font-semibold text-muted-foreground">Font Pairing</span>
+                            <div role="radiogroup" aria-label="Font pairing" className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                              {FONT_OPTIONS.map((f) => {
+                                const isSelected = (profile.theme.fontFamily || 'sans') === f.id;
+                                return (
+                                  <button
+                                    key={f.id}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={isSelected}
+                                    onClick={() => setProfile({ ...profile, theme: { ...profile.theme, fontFamily: f.id } })}
+                                    className={`p-3 rounded-2xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isSelected
+                                      ? 'border-primary bg-primary/10 ring-1 ring-primary/40 shadow-sm'
+                                      : 'border-border bg-secondary/40 hover:border-primary/40 hover:bg-secondary/70'
+                                      }`}
+                                  >
+                                    <div className={`text-xl mb-1 text-foreground ${f.previewClass}`}>{f.sample}</div>
+                                    <div className={`text-xs font-semibold truncate ${isSelected ? 'text-primary' : 'text-foreground'}`}>{f.name}</div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Gradient Presets */}
+                          <div className="space-y-2">
+                            <span className="text-xs font-semibold text-muted-foreground">Background Gradient</span>
+                            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                              {GRADIENT_PRESETS.map((g) => {
+                                const isSelected = (profile.theme.backgroundGradient || '') === g.value;
+                                return (
+                                  <button
+                                    key={g.id}
+                                    type="button"
+                                    onClick={() => setProfile({ ...profile, theme: { ...profile.theme, backgroundGradient: g.value } })}
+                                    title={g.name}
+                                    className={`h-11 rounded-xl p-1 border transition-all flex flex-col items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isSelected
+                                      ? 'border-primary ring-2 ring-primary/40 scale-[1.03]'
+                                      : 'border-border opacity-80 hover:opacity-100'
+                                      }`}
+                                  >
+                                    <div
+                                      className="w-full h-full rounded-lg border border-black/10 dark:border-white/10 flex items-center justify-center text-[10px] font-semibold"
+                                      style={{
+                                        background: g.value || profile.theme.backgroundColor,
+                                        color: g.id === 'alabaster' ? '#18181b' : '#ffffff',
+                                      }}
+                                    >
+                                      {g.id === 'none' ? 'Solid' : ''}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         </section>
 
@@ -2499,7 +3150,7 @@ export default function App() {
                               <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Fine-tune individual colors for your profile</p>
                             </div>
                           </div>
-                          
+
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1.5">Background</label>
@@ -2755,83 +3406,165 @@ export default function App() {
                     )}
 
                     {editorTab === 'analytics' && (
-                      <section className={`${isDark ? 'bg-slate-900/30 border-white/10 hover:border-white/15' : 'bg-white border-slate-200/90 shadow-xl shadow-slate-200/50 hover:border-slate-300'} p-6 sm:p-8 rounded-3xl border backdrop-blur-xl transition-all duration-300 relative overflow-hidden group`}>
-                        {/* Neon Glow Effects */}
-                        <div className="absolute -top-24 -right-24 w-48 h-48 rounded-full bg-indigo-500/10 blur-[80px] group-hover:bg-indigo-500/15 transition-all duration-300 pointer-events-none" />
-
-                        <div className="flex items-center justify-between mb-6">
+                      <section className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-border bg-background/70 backdrop-blur-xl shadow-sm space-y-6">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0 shadow-inner">
-                              <TrendingUp size={20} />
+                            <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                              <TrendingUp size={18} aria-hidden="true" />
                             </div>
                             <div>
-                              <h2 className={`text-lg font-extrabold ${isDark ? 'text-white' : 'text-slate-900'} tracking-tight`}>Real-time Analytics</h2>
-                              <p className="text-[10px] text-indigo-400 font-bold uppercase tracking-widest mt-0.5 animate-pulse">● Live Tracking Active</p>
+                              <h2 className="text-base sm:text-lg font-bold text-foreground tracking-tight">
+                                Analytics &amp; Insights
+                              </h2>
+                              <p className="text-[11px] text-emerald-500 font-semibold flex items-center gap-1.5">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                Live Tracking Active
+                              </p>
                             </div>
                           </div>
+
                           <div className="flex items-center gap-2">
-                            <button
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
                               onClick={handleRefreshAnalytics}
                               disabled={isRefreshingAnalytics}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-400 bg-indigo-500/5 hover:bg-indigo-500/10 border border-indigo-500/10 active:scale-95 transition-all disabled:opacity-50"
-                              title="Refresh Analytics"
+                              className="h-8 px-3 text-xs"
                             >
-                              <RotateCw size={12} className={isRefreshingAnalytics ? 'animate-spin' : ''} />
+                              <RotateCw size={12} className={isRefreshingAnalytics ? 'animate-spin' : ''} aria-hidden="true" />
                               <span>{isRefreshingAnalytics ? 'Syncing...' : 'Refresh'}</span>
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
                               onClick={() => setShowResetConfirmModal(true)}
                               disabled={isResettingAnalytics}
-                              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-400 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/10 active:scale-95 transition-all disabled:opacity-50"
-                              title="Reset Analytics"
+                              className="h-8 px-3 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                             >
-                              <RotateCcw size={12} className={isResettingAnalytics ? 'animate-spin' : ''} />
+                              <RotateCcw size={12} className={isResettingAnalytics ? 'animate-spin' : ''} aria-hidden="true" />
                               <span>{isResettingAnalytics ? 'Resetting...' : 'Reset'}</span>
-                            </button>
+                            </Button>
                           </div>
                         </div>
 
                         {(() => {
-                          const totalClicks = profile.links.reduce((sum, l) => sum + (l.clicks || 0), 0);
-                          const topLink = [...profile.links].sort((a, b) => (b.clicks || 0) - (a.clicks || 0))[0];
+                          const activeLinks = profile.links.filter((l) => l.type !== 'header');
+                          const totalClicks = activeLinks.reduce((sum, l) => sum + (l.clicks || 0), 0);
+                          const totalViews = profile.views || 0;
+                          const ctr = totalViews > 0 ? ((totalClicks / totalViews) * 100).toFixed(1) : '0.0';
+                          const topLink = [...activeLinks].sort((a, b) => (b.clicks || 0) - (a.clicks || 0))[0];
+
+                          const sources = [
+                            { id: 'instagram', label: 'Instagram', count: profile.sourceStats?.instagram || 0, color: 'bg-pink-500' },
+                            { id: 'qr', label: 'QR Code', count: profile.sourceStats?.qr || 0, color: 'bg-indigo-500' },
+                            { id: 'direct', label: 'Direct', count: profile.sourceStats?.direct || 0, color: 'bg-emerald-500' },
+                            { id: 'other', label: 'Other', count: profile.sourceStats?.other || 0, color: 'bg-slate-400' },
+                          ];
+                          const totalSourceHits = sources.reduce((s, x) => s + x.count, 0);
 
                           return (
                             <div className="space-y-6">
-                              {/* Summary Grid */}
-                              <div className="grid grid-cols-2 gap-4">
-                                <div className={`p-4 ${isDark ? 'bg-slate-950/40 border-white/5' : 'bg-slate-50 border-slate-200 shadow-sm'} rounded-2xl border`}>
-                                  <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Total Clicks</span>
-                                  <span className={`text-3xl font-black ${isDark ? 'text-white' : 'text-slate-900'} tracking-tight`}>
+                              {/* KPI Stat Cards */}
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                  <span className="block text-[11px] font-semibold text-muted-foreground">Profile Views</span>
+                                  <span className="text-2xl font-extrabold text-foreground tracking-tight mt-1 block">
+                                    {totalViews}
+                                  </span>
+                                </div>
+                                <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                  <span className="block text-[11px] font-semibold text-muted-foreground">Total Clicks</span>
+                                  <span className="text-2xl font-extrabold text-foreground tracking-tight mt-1 block">
                                     {totalClicks}
                                   </span>
                                 </div>
-                                <div className={`p-4 ${isDark ? 'bg-slate-950/40 border-white/5' : 'bg-slate-50 border-slate-200 shadow-sm'} rounded-2xl border`}>
-                                  <span className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">Top Performing Link</span>
-                                  <span className="text-xs font-bold text-indigo-400 truncate block mt-2">
-                                    {topLink && topLink.clicks ? `${topLink.title} (${topLink.clicks} clicks)` : 'No clicks yet'}
+                                <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                  <span className="block text-[11px] font-semibold text-muted-foreground">Click Rate (CTR)</span>
+                                  <span className="text-2xl font-extrabold text-primary tracking-tight mt-1 block">
+                                    {ctr}%
                                   </span>
+                                </div>
+                                <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border min-w-0">
+                                  <span className="block text-[11px] font-semibold text-muted-foreground">Top Link</span>
+                                  <span className="text-xs font-bold text-foreground truncate block mt-2">
+                                    {topLink && topLink.clicks ? topLink.title : 'No clicks yet'}
+                                  </span>
+                                  {topLink && topLink.clicks ? (
+                                    <span className="text-[11px] text-primary font-semibold">
+                                      {topLink.clicks} clicks
+                                    </span>
+                                  ) : null}
                                 </div>
                               </div>
 
-                              {/* Detailed Link Clicks Breakdown List */}
-                              <div className="space-y-3.5">
-                                <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Clicks Breakdown</label>
-                                {profile.links.length === 0 ? (
-                                  <p className="text-xs text-slate-400 italic">No links added to your profile yet.</p>
+                              {/* Traffic Source Breakdown */}
+                              <div className="p-4 rounded-2xl bg-secondary/40 border border-border space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-bold text-foreground">Traffic Sources</span>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {totalSourceHits} tracked visits
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  {sources.map((src) => {
+                                    const pct = totalSourceHits > 0 ? Math.round((src.count / totalSourceHits) * 100) : 0;
+                                    return (
+                                      <div key={src.id} className="space-y-1">
+                                        <div className="flex items-center justify-between text-xs">
+                                          <span className="font-medium text-foreground">{src.label}</span>
+                                          <span className="text-muted-foreground font-semibold">
+                                            {src.count} ({pct}%)
+                                          </span>
+                                        </div>
+                                        <div className="h-2 rounded-full bg-background overflow-hidden border border-border">
+                                          <div
+                                            className={`h-full rounded-full transition-all duration-300 ${src.color}`}
+                                            style={{ width: `${pct}%` }}
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Clicks Breakdown Leaderboard */}
+                              <div className="space-y-2.5">
+                                <span className="block text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                                  Link Performance
+                                </span>
+                                {activeLinks.length === 0 ? (
+                                  <p className="text-xs text-muted-foreground italic">No links added yet.</p>
                                 ) : (
-                                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                                    {profile.links.map((link, i) => {
+                                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                    {activeLinks.map((link, i) => {
                                       const clicks = link.clicks || 0;
+                                      const sharePct = totalClicks > 0 ? Math.round((clicks / totalClicks) * 100) : 0;
                                       const LinkIcon = ICON_MAP[link.icon] || Globe;
 
                                       return (
-                                        <div key={link.id || i} className={`flex items-center justify-between ${isDark ? 'bg-slate-950/20 border-white/5 hover:bg-slate-950/40 text-slate-300' : 'bg-slate-50/80 border-slate-200 hover:bg-slate-100 text-slate-700 shadow-sm'} px-3.5 py-3 rounded-xl border transition-colors`}>
-                                          <div className="flex items-center gap-2 text-slate-300">
-                                            <LinkIcon size={14} className="text-indigo-400 shrink-0" />
-                                            <span className={`truncate max-w-[150px] sm:max-w-[200px] font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>{link.title || 'Untitled Link'}</span>
+                                        <div
+                                          key={link.id || i}
+                                          className="p-3 rounded-xl bg-secondary/40 border border-border space-y-1.5"
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                              <LinkIcon size={14} className="text-primary shrink-0" aria-hidden="true" />
+                                              <span className="text-xs font-semibold text-foreground truncate">
+                                                {link.title || 'Untitled Link'}
+                                              </span>
+                                            </div>
+                                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20 shrink-0">
+                                              {clicks} clicks ({sharePct}%)
+                                            </span>
                                           </div>
-                                          <div className="flex items-center gap-1.5 shrink-0">
-                                            <span className="text-white font-extrabold bg-indigo-500/10 px-2.5 py-0.5 rounded-md border border-indigo-500/25 text-[11px] min-w-[20px] text-center">{clicks} clicks</span>
+                                          <div className="h-1.5 rounded-full bg-background overflow-hidden">
+                                            <div
+                                              className="h-full rounded-full bg-primary transition-all duration-300"
+                                              style={{ width: `${sharePct}%` }}
+                                            />
                                           </div>
                                         </div>
                                       );
@@ -2868,7 +3601,7 @@ export default function App() {
                             <button
                               onClick={() => {
                                 const updated = { ...profile, isActive: profile.isActive === false ? true : false };
-                                  setProfile(updated);
+                                setProfile(updated);
                               }}
                               className={`relative w-12 h-6 rounded-full transition-colors duration-200 focus:outline-none ${profile.isActive !== false ? 'bg-indigo-600' : isDark ? 'bg-slate-950 border border-white/5' : 'bg-slate-200 border border-slate-300'
                                 }`}
@@ -2897,14 +3630,12 @@ export default function App() {
                                     emailCaptureEnabled: !profile.emailCaptureEnabled,
                                   });
                                 }}
-                                className={`relative w-12 h-6 rounded-full transition-colors duration-200 focus:outline-none ${
-                                  profile.emailCaptureEnabled ? 'bg-indigo-600' : isDark ? 'bg-slate-950 border border-white/5' : 'bg-slate-200 border border-slate-300'
-                                }`}
+                                className={`relative w-12 h-6 rounded-full transition-colors duration-200 focus:outline-none ${profile.emailCaptureEnabled ? 'bg-indigo-600' : isDark ? 'bg-slate-950 border border-white/5' : 'bg-slate-200 border border-slate-300'
+                                  }`}
                               >
                                 <span
-                                  className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full shadow-sm transition-transform duration-200 ${
-                                    profile.emailCaptureEnabled ? 'translate-x-6' : 'translate-x-0'
-                                  }`}
+                                  className={`absolute top-1 left-1 bg-white w-4 h-4 rounded-full shadow-sm transition-transform duration-200 ${profile.emailCaptureEnabled ? 'translate-x-6' : 'translate-x-0'
+                                    }`}
                                 />
                               </button>
                             </div>
@@ -2917,6 +3648,287 @@ export default function App() {
                                 />
                               </div>
                             )}
+                          </div>
+
+                          {/* UPI Tip / Support Me */}
+                          <div className="py-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                                  <Coffee size={15} className="text-amber-500" aria-hidden="true" />
+                                  UPI Tip / Support Me
+                                </h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  Show a tip button with scannable UPI QR &amp; one-tap copy on your public page.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={Boolean(profile.upiTip?.enabled)}
+                                onClick={() =>
+                                  setProfile({
+                                    ...profile,
+                                    upiTip: {
+                                      enabled: !profile.upiTip?.enabled,
+                                      upiId: profile.upiTip?.upiId || '',
+                                      label: profile.upiTip?.label || 'Buy me a chai',
+                                    },
+                                  })
+                                }
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                                  profile.upiTip?.enabled ? 'bg-primary' : 'bg-secondary border border-border'
+                                }`}
+                              >
+                                <span
+                                  className={`pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                    profile.upiTip?.enabled ? 'translate-x-6' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+
+                            {profile.upiTip?.enabled && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">UPI ID</label>
+                                  <input
+                                    type="text"
+                                    value={profile.upiTip?.upiId || ''}
+                                    onChange={(e) =>
+                                      setProfile({
+                                        ...profile,
+                                        upiTip: { ...profile.upiTip, upiId: e.target.value.trim() },
+                                      })
+                                    }
+                                    placeholder="yourname@okaxis"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Button Label</label>
+                                  <input
+                                    type="text"
+                                    value={profile.upiTip?.label || ''}
+                                    onChange={(e) =>
+                                      setProfile({
+                                        ...profile,
+                                        upiTip: { ...profile.upiTip, label: e.target.value },
+                                      })
+                                    }
+                                    placeholder="Buy me a chai"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Contact / Collab Inquiry Form */}
+                          <div className="py-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                                  <MessageSquare size={15} className="text-primary" aria-hidden="true" />
+                                  Contact &amp; Collab Drawer
+                                </h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  Let visitors send you collab requests or direct messages.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={Boolean(profile.contactFormEnabled)}
+                                onClick={() =>
+                                  setProfile({ ...profile, contactFormEnabled: !profile.contactFormEnabled })
+                                }
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                                  profile.contactFormEnabled ? 'bg-primary' : 'bg-secondary border border-border'
+                                }`}
+                              >
+                                <span
+                                  className={`pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                    profile.contactFormEnabled ? 'translate-x-6' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+
+                            {profile.contactFormEnabled && (
+                              <div className="p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                <InquiriesEditorPanel
+                                  username={profile.username}
+                                  getAuthToken={async () => (await user?.getIdToken()) || ''}
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* vCard / Save Contact */}
+                          <div className="py-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                                  <UserPlus size={15} className="text-emerald-500" aria-hidden="true" />
+                                  Save Contact (vCard)
+                                </h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  Allow visitors to save your contact card (.vcf) in one tap.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={Boolean(profile.vcard?.enabled)}
+                                onClick={() =>
+                                  setProfile({
+                                    ...profile,
+                                    vcard: { ...profile.vcard, enabled: !profile.vcard?.enabled },
+                                  })
+                                }
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                                  profile.vcard?.enabled ? 'bg-primary' : 'bg-secondary border border-border'
+                                }`}
+                              >
+                                <span
+                                  className={`pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                    profile.vcard?.enabled ? 'translate-x-6' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+
+                            {profile.vcard?.enabled && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Phone</label>
+                                  <input
+                                    type="tel"
+                                    value={profile.vcard?.phone || ''}
+                                    onChange={(e) =>
+                                      setProfile({ ...profile, vcard: { ...profile.vcard, phone: e.target.value } })
+                                    }
+                                    placeholder="+91 98765 43210"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Contact Email</label>
+                                  <input
+                                    type="email"
+                                    value={profile.vcard?.email || ''}
+                                    onChange={(e) =>
+                                      setProfile({ ...profile, vcard: { ...profile.vcard, email: e.target.value } })
+                                    }
+                                    placeholder="hello@domain.com"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Role / Title</label>
+                                  <input
+                                    type="text"
+                                    value={profile.vcard?.role || ''}
+                                    onChange={(e) =>
+                                      setProfile({ ...profile, vcard: { ...profile.vcard, role: e.target.value } })
+                                    }
+                                    placeholder="Product Designer"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Company / Brand</label>
+                                  <input
+                                    type="text"
+                                    value={profile.vcard?.company || ''}
+                                    onChange={(e) =>
+                                      setProfile({ ...profile, vcard: { ...profile.vcard, company: e.target.value } })
+                                    }
+                                    placeholder="LinkFlow Studio"
+                                    className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Hide Powered by LinkFlow Branding */}
+                          <div className="py-4 flex items-center justify-between gap-4">
+                            <div>
+                              <h3 className="text-sm font-bold text-foreground">Hide LinkFlow Branding</h3>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                Remove the &ldquo;Powered by LinkFlow&rdquo; footer from your public profile.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={Boolean(profile.hideBranding)}
+                              onClick={() => setProfile({ ...profile, hideBranding: !profile.hideBranding })}
+                              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                                profile.hideBranding ? 'bg-primary' : 'bg-secondary border border-border'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                  profile.hideBranding ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          {/* SEO & Social Share Preview */}
+                          <div className="py-4 space-y-3">
+                            <div>
+                              <h3 className="text-sm font-bold text-foreground">SEO &amp; Social Share Preview</h3>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                Customize how your link appears when shared on WhatsApp, X, or Google.
+                              </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 p-3.5 rounded-2xl bg-secondary/50 border border-border">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Meta Title</label>
+                                <input
+                                  type="text"
+                                  value={profile.seo?.title || ''}
+                                  onChange={(e) =>
+                                    setProfile({ ...profile, seo: { ...profile.seo, title: e.target.value } })
+                                  }
+                                  placeholder={`${profile.displayName || profile.username} | LinkFlow`}
+                                  className="w-full h-9 px-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Meta Description</label>
+                                <textarea
+                                  rows={2}
+                                  value={profile.seo?.description || ''}
+                                  onChange={(e) =>
+                                    setProfile({ ...profile, seo: { ...profile.seo, description: e.target.value } })
+                                  }
+                                  placeholder={profile.bio || 'All my links, socials, and projects in one place.'}
+                                  className="w-full p-3 rounded-xl bg-background border border-border text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
+                                />
+                              </div>
+
+                              {/* Live Share Card Preview */}
+                              <div className="p-3 rounded-xl bg-background border border-border space-y-1">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Live Share Card Preview
+                                </span>
+                                <p className="text-xs font-bold text-primary truncate">
+                                  {profile.seo?.title?.trim() || `${profile.displayName || profile.username || 'creator'} | LinkFlow`}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground line-clamp-2">
+                                  {profile.seo?.description?.trim() || profile.bio || 'All my links, socials, and projects in one place.'}
+                                </p>
+                                <p className="text-[10px] font-mono text-muted-foreground/70 truncate">
+                                  link-flow-program.vercel.app/{profile.username || '...'}
+                                </p>
+                              </div>
+                            </div>
                           </div>
 
                           {/* Danger Zone: Delete Account */}
@@ -2946,462 +3958,505 @@ export default function App() {
         {/* Right Column: Live Preview */}
         {(isLargeScreen || view === 'preview') && (
           <div className={`lg:sticky lg:top-20 lg:self-start flex items-start justify-center pt-4 ${view === 'edit' ? 'hidden lg:flex' : 'flex w-full'}`}>
-          {(() => {
-            const previewProfile = debouncedProfile;
-            return (
-              <div className={`relative w-full max-w-full lg:max-w-[360px] xl:max-w-[400px] h-[calc(100vh-8rem)] lg:h-auto lg:aspect-[9/19] bg-slate-950/20 lg:bg-slate-950 rounded-[2rem] lg:rounded-[3rem] border-0 lg:border-[12px] border-slate-950 ${isDark ? 'shadow-2xl shadow-indigo-500/5 ring-indigo-500/10' : 'shadow-2xl shadow-slate-400/30 ring-slate-300/80'} overflow-hidden ring-0 lg:ring-4`}>
-                {/* Dynamic Island / Notch Mockup */}
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 w-24 h-7 bg-slate-900 rounded-full z-20 hidden lg:flex items-center justify-between px-2 shadow-inner">
-                  <div className="w-2 h-2 rounded-full bg-slate-800/80"></div>
-                  <div className="w-3 h-3 rounded-full bg-indigo-900/40 border border-slate-700/50"></div>
-                </div>
-
-                <div
-                  className="w-full h-full overflow-y-auto px-3 sm:px-8 pt-8 lg:pt-16 text-center scrollbar-hide relative"
-                  style={{ backgroundColor: previewProfile.theme.backgroundColor, color: previewProfile.theme.textColor }}
-                >
-                  {/* Background Image Layer if present */}
-                  {previewProfile.theme.backgroundImageUrl && (
-                    <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-                      <div
-                        className="absolute inset-0 bg-cover bg-center transition-all duration-300"
-                        style={{
-                          backgroundImage: `url(${previewProfile.theme.backgroundImageUrl})`,
-                          filter: previewProfile.theme.backgroundBlur ? `blur(${previewProfile.theme.backgroundBlur}px)` : 'none',
-                          transform: previewProfile.theme.backgroundBlur ? 'scale(1.08)' : 'none',
-                        }}
-                      />
-                      {/* Dimmer overlay */}
-                      <div
-                        className="absolute inset-0 transition-opacity duration-300"
-                        style={{
-                          backgroundColor: '#000000',
-                          opacity: typeof previewProfile.theme.backgroundOverlay === 'number' ? previewProfile.theme.backgroundOverlay : 0.35,
-                        }}
-                      />
-                    </div>
-                  )}
-
-                  <div className="relative z-10">
-                    <div className="relative w-24 h-24 mx-auto mb-4">
-                    <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow opacity-30 blur-md"></div>
-                    <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow"></div>
-                    <motion.img
-                      key={previewProfile.avatarUrl}
-                      initial={{ scale: 0.8, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ delay: 0.1, duration: 0.5 }}
-                      src={previewProfile.avatarUrl}
-                      alt="Avatar"
-                      className="absolute inset-[3px] w-[calc(100%-6px)] h-[calc(100%-6px)] rounded-full object-cover shadow-xl"
-                      style={{ border: `3px solid ${previewProfile.theme.backgroundColor}` }}
-                      referrerPolicy="no-referrer"
-                    />
+            {(() => {
+              const previewProfile = debouncedProfile;
+              return (
+                <div className={`relative w-full max-w-full lg:max-w-[360px] xl:max-w-[400px] h-[calc(100vh-8rem)] lg:h-auto lg:aspect-[9/19] bg-slate-950/20 lg:bg-slate-950 rounded-[2rem] lg:rounded-[3rem] border-0 lg:border-[12px] border-slate-950 ${isDark ? 'shadow-2xl shadow-indigo-500/5 ring-indigo-500/10' : 'shadow-2xl shadow-slate-400/30 ring-slate-300/80'} overflow-hidden ring-0 lg:ring-4`}>
+                  {/* Dynamic Island / Notch Mockup */}
+                  <div className="absolute top-3 left-1/2 -translate-x-1/2 w-24 h-7 bg-slate-900 rounded-full z-20 hidden lg:flex items-center justify-between px-2 shadow-inner">
+                    <div className="w-2 h-2 rounded-full bg-slate-800/80"></div>
+                    <div className="w-3 h-3 rounded-full bg-indigo-900/40 border border-slate-700/50"></div>
                   </div>
-                  <motion.h1
-                    initial={{ y: 10, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.15, duration: 0.4 }}
-                    className="text-xl font-extrabold mb-1 tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent animate-gradient"
+
+                  <div
+                    className="w-full h-full overflow-y-auto px-3 sm:px-8 pt-8 lg:pt-16 text-center scrollbar-hide relative"
+                    style={{
+                      background: previewProfile.theme.backgroundGradient || previewProfile.theme.backgroundColor,
+                      backgroundColor: previewProfile.theme.backgroundColor,
+                      color: previewProfile.theme.textColor,
+                      fontFamily: getProfileFontFamily(previewProfile.theme.fontFamily),
+                    }}
                   >
-                    {previewProfile.displayName}
-                  </motion.h1>
-                  <motion.p
-                    initial={{ y: 8, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.2, duration: 0.4 }}
-                    className="text-xs opacity-60 mb-4 font-semibold tracking-wide"
-                  >
-                    @{previewProfile.username}
-                  </motion.p>
-                  <motion.p
-                    initial={{ y: 10, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.25, duration: 0.4 }}
-                    className="text-sm opacity-80 mb-6 max-w-xs mx-auto leading-relaxed whitespace-pre-wrap select-none"
-                    style={{ color: previewProfile.theme.textColor }}
-                  >
-                    {previewProfile.bio || "Your bio will appear here..."}
-                  </motion.p>
-                  <div className="space-y-4 relative z-10">
-                    {/* Social Icons Row */}
-                    {previewProfile.links.filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && previewProfile.socialLinksStyle === 'grid' && l.icon !== 'globe'))).length > 0 && (
-                      <div className="flex flex-wrap justify-center gap-3 mb-6">
-                        {previewProfile.links
-                          .filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && previewProfile.socialLinksStyle === 'grid' && l.icon !== 'globe')))
-                          .map((link, idx) => {
-                            const Icon = ICON_MAP[link.icon] || Globe;
-                            const animProps = getAnimationProps(link.animation, previewProfile.theme.buttonColor);
-                            return (
-                              <motion.a
-                                key={idx}
-                                initial={{ opacity: 0, scale: 0.8 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                whileHover={{ scale: 1.15, y: -2, boxShadow: "0 8px 12px -3px rgba(99, 102, 241, 0.25)" }}
-                                {...animProps}
-                                href={link.url}
-                                target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
-                                rel="noopener noreferrer"
-                                className={`w-10 h-10 flex items-center justify-center relative overflow-hidden group transition-all ${getSocialIconStyleClasses(previewProfile.theme.buttonStyle)}`}
-                                style={{ backgroundColor: previewProfile.theme.buttonColor, color: previewProfile.theme.buttonTextColor }}
-                              >
-                                <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                                {link.thumbnailUrl ? (
-                                  <img src={link.thumbnailUrl} alt={link.title} className="w-5 h-5 rounded-full object-cover relative z-10" />
-                                ) : (
-                                  <Icon size={18} className="relative z-10" />
-                                )}
-                              </motion.a>
-                            );
-                          })}
-                      </div>
-                    )}
-
-                    {/* Primary Links & Bar Socials */}
-                    <div className="space-y-2.5">
-                      <AnimatePresence mode="popLayout">
-                        {previewProfile.links
-                          .filter(l => l.isActive !== false && (l.embed || l.display === 'card' || (l.display !== 'icon' && (previewProfile.socialLinksStyle === 'list' || l.icon === 'globe'))))
-                          .map((link, idx) => {
-                            const Icon = ICON_MAP[link.icon] || Globe;
-                            const animProps = getAnimationProps(link.animation, previewProfile.theme.buttonColor);
-
-                            // If interactive player is enabled, show ONLY the player without the card and icon
-                            if (link.embed && isEmbeddableUrl(link.url)) {
-                              return (
-                                <div key={link.id || idx} className="w-full my-1">
-                                  <MediaEmbed url={link.url} title={link.title} autoplay={link.autoplay} embedType={link.embedType} />
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <motion.a
-                                key={idx}
-                                initial={{ opacity: 0, x: -20 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, scale: 0.95 }}
-                                whileHover={{ 
-                                  scale: 1.02, 
-                                  y: -2,
-                                  boxShadow: "0 10px 20px -5px rgba(99, 102, 241, 0.2), 0 8px 10px -6px rgba(99, 102, 241, 0.2)",
-                                  borderColor: "rgba(99, 102, 241, 0.35)"
-                                }}
-                                whileTap={{ scale: 0.98 }}
-                                transition={{ delay: 0.3 + idx * 0.05, type: "spring", stiffness: 300, damping: 20 }}
-                                {...animProps}
-                                href={link.url}
-                                target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
-                                rel="noopener noreferrer"
-                                className={`block w-full px-3.5 py-4 transition-all flex items-center justify-between group overflow-hidden relative ${getButtonStyleClasses(previewProfile.theme.buttonStyle)}`}
-                                style={{ backgroundColor: previewProfile.theme.buttonColor, color: previewProfile.theme.buttonTextColor }}
-                              >
-                                <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
-                                <div className="flex items-center gap-3 relative z-10 w-full min-w-0">
-                                  {link.thumbnailUrl ? (
-                                    <img src={link.thumbnailUrl} alt={link.title} className="w-7 h-7 rounded-lg object-cover shadow-sm shrink-0" />
-                                  ) : (
-                                    <Icon size={18} className="drop-shadow-sm shrink-0" />
-                                  )}
-                                  <div className="text-left min-w-0 flex-1 overflow-hidden">
-                                    <p className="font-bold text-sm tracking-tight drop-shadow-sm leading-tight truncate">{link.title}</p>
-                                    {link.description && (
-                                      <p className="text-[11.5px] text-white/80 mt-1 whitespace-pre-wrap leading-tight text-left break-words">{link.description}</p>
-                                    )}
-                                  </div>
-                                  <ExternalLink size={14} className="opacity-0 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" />
-                                </div>
-                              </motion.a>
-                            );
-                          })}
-                      </AnimatePresence>
-                    </div>
-
-                    {/* Email Capture Widget in Preview */}
-                    {previewProfile.emailCaptureEnabled && (
-                      <div className="mt-6 p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
-                        <p className="text-xs font-bold mb-2.5 text-center opacity-90">
-                          Join my newsletter & updates
-                        </p>
-                        <EmailCaptureWidget
-                          username={previewProfile.username}
-                          buttonColor={previewProfile.theme.buttonColor}
-                          buttonTextColor={previewProfile.theme.buttonTextColor}
-                          buttonStyle={previewProfile.theme.buttonStyle}
+                    {/* Background Image Layer if present */}
+                    {previewProfile.theme.backgroundImageUrl && (
+                      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+                        <div
+                          className="absolute inset-0 bg-cover bg-center transition-all duration-300"
+                          style={{
+                            backgroundImage: `url(${previewProfile.theme.backgroundImageUrl})`,
+                            filter: previewProfile.theme.backgroundBlur ? `blur(${previewProfile.theme.backgroundBlur}px)` : 'none',
+                            transform: previewProfile.theme.backgroundBlur ? 'scale(1.08)' : 'none',
+                          }}
+                        />
+                        {/* Dimmer overlay */}
+                        <div
+                          className="absolute inset-0 transition-opacity duration-300"
+                          style={{
+                            backgroundColor: '#000000',
+                            opacity: typeof previewProfile.theme.backgroundOverlay === 'number' ? previewProfile.theme.backgroundOverlay : 0.35,
+                          }}
                         />
                       </div>
                     )}
-                  </div>
 
-                  <div className="mt-12 pt-8 border-t border-white/10">
-                    <div className="flex justify-center gap-4 opacity-60">
-                      {previewProfile.links.filter(l => l.isActive !== false).slice(0, 5).map((link, idx) => {
-                        const Icon = ICON_MAP[link.icon] || Globe;
-                        return <Icon key={idx} size={20} />;
-                      })}
+                    <div className="relative z-10">
+                      <div className="relative w-24 h-24 mx-auto mb-4">
+                        <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow opacity-30 blur-md"></div>
+                        <div className="absolute inset-0 bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 rounded-full animate-spin-slow"></div>
+                        <motion.img
+                          key={previewProfile.avatarUrl}
+                          initial={{ scale: 0.8, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ delay: 0.1, duration: 0.5 }}
+                          src={previewProfile.avatarUrl}
+                          alt="Avatar"
+                          className="absolute inset-[3px] w-[calc(100%-6px)] h-[calc(100%-6px)] rounded-full object-cover shadow-xl"
+                          style={{ border: `3px solid ${previewProfile.theme.backgroundColor}` }}
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <motion.h1
+                        initial={{ y: 10, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={{ delay: 0.15, duration: 0.4 }}
+                        className="text-xl font-extrabold mb-1 tracking-tight bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent animate-gradient"
+                      >
+                        {previewProfile.displayName}
+                      </motion.h1>
+                      <motion.p
+                        initial={{ y: 8, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={{ delay: 0.2, duration: 0.4 }}
+                        className="text-xs opacity-60 mb-4 font-semibold tracking-wide"
+                      >
+                        @{previewProfile.username}
+                      </motion.p>
+                      <motion.p
+                        initial={{ y: 10, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        transition={{ delay: 0.25, duration: 0.4 }}
+                        className="text-sm opacity-80 mb-6 max-w-xs mx-auto leading-relaxed whitespace-pre-wrap select-none"
+                        style={{ color: previewProfile.theme.textColor }}
+                      >
+                        {previewProfile.bio || "Your bio will appear here..."}
+                      </motion.p>
+                      <div className="space-y-4 relative z-10">
+                        {/* Social Icons Row */}
+                        {previewProfile.links.filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && previewProfile.socialLinksStyle === 'grid' && l.icon !== 'globe'))).length > 0 && (
+                          <div className="flex flex-wrap justify-center gap-3 mb-6">
+                            {previewProfile.links
+                              .filter(l => l.isActive !== false && !l.embed && (l.display === 'icon' || (l.display !== 'card' && previewProfile.socialLinksStyle === 'grid' && l.icon !== 'globe')))
+                              .map((link, idx) => {
+                                const Icon = ICON_MAP[link.icon] || Globe;
+                                const animProps = getAnimationProps(link.animation, previewProfile.theme.buttonColor);
+                                return (
+                                  <motion.a
+                                    key={idx}
+                                    initial={{ opacity: 0, scale: 0.8 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    whileHover={{ scale: 1.15, y: -2, boxShadow: "0 8px 12px -3px rgba(99, 102, 241, 0.25)" }}
+                                    {...animProps}
+                                    href={link.url}
+                                    target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
+                                    rel="noopener noreferrer"
+                                    className={`w-10 h-10 flex items-center justify-center relative overflow-hidden group transition-all ${getSocialIconStyleClasses(previewProfile.theme.buttonStyle)}`}
+                                    style={{ backgroundColor: previewProfile.theme.buttonColor, color: previewProfile.theme.buttonTextColor }}
+                                  >
+                                    <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                                    {link.thumbnailUrl ? (
+                                      <img src={link.thumbnailUrl} alt={link.title} className="w-5 h-5 rounded-full object-cover relative z-10" />
+                                    ) : (
+                                      <Icon size={18} className="relative z-10" />
+                                    )}
+                                  </motion.a>
+                                );
+                              })}
+                          </div>
+                        )}
+
+                        {/* Interactive Action Pills Preview */}
+                        {((previewProfile.upiTip?.enabled && previewProfile.upiTip?.upiId) || previewProfile.contactFormEnabled || previewProfile.vcard?.enabled) && (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
+                            {previewProfile.upiTip?.enabled && previewProfile.upiTip?.upiId && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
+                                <Coffee size={11} aria-hidden="true" />
+                                <span>{previewProfile.upiTip.label || 'Buy me a chai'}</span>
+                              </span>
+                            )}
+                            {previewProfile.contactFormEnabled && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
+                                <MessageSquare size={11} aria-hidden="true" />
+                                <span>Message</span>
+                              </span>
+                            )}
+                            {previewProfile.vcard?.enabled && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
+                                <UserPlus size={11} aria-hidden="true" />
+                                <span>Save Contact</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Primary Links & Bar Socials */}
+                        <div className="space-y-2.5">
+                          <AnimatePresence mode="popLayout">
+                            {previewProfile.links
+                              .filter(l => isLinkCurrentlyVisible(l) && (l.type === 'header' || l.embed || l.display === 'card' || (l.display !== 'icon' && (previewProfile.socialLinksStyle === 'list' || l.icon === 'globe'))))
+                              .map((link, idx) => {
+                                if (link.type === 'header') {
+                                  return (
+                                    <div key={link.id || idx} className="flex items-center gap-2.5 pt-2.5 pb-0.5">
+                                      <span className="h-px flex-1 bg-current opacity-15" />
+                                      <span className="text-[10px] font-bold uppercase tracking-widest opacity-75">
+                                        {link.title}
+                                      </span>
+                                      <span className="h-px flex-1 bg-current opacity-15" />
+                                    </div>
+                                  );
+                                }
+                                const Icon = ICON_MAP[link.icon] || Globe;
+                                const animProps = getAnimationProps(link.animation, previewProfile.theme.buttonColor);
+
+                                // If interactive player is enabled, show ONLY the player without the card and icon
+                                if (link.embed && isEmbeddableUrl(link.url)) {
+                                  return (
+                                    <div key={link.id || idx} className="w-full my-1">
+                                      <MediaEmbed url={link.url} title={link.title} autoplay={link.autoplay} embedType={link.embedType} />
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <motion.a
+                                    key={idx}
+                                    initial={{ opacity: 0, x: -20 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    exit={{ opacity: 0, scale: 0.95 }}
+                                    whileHover={{
+                                      scale: 1.02,
+                                      y: -2,
+                                      boxShadow: "0 10px 20px -5px rgba(99, 102, 241, 0.2), 0 8px 10px -6px rgba(99, 102, 241, 0.2)",
+                                      borderColor: "rgba(99, 102, 241, 0.35)"
+                                    }}
+                                    whileTap={{ scale: 0.98 }}
+                                    transition={{ delay: 0.3 + idx * 0.05, type: "spring", stiffness: 300, damping: 20 }}
+                                    {...animProps}
+                                    href={link.url}
+                                    target={/^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
+                                    rel="noopener noreferrer"
+                                    className={`block w-full px-3.5 py-4 transition-all flex items-center justify-between group overflow-hidden relative ${getButtonStyleClasses(previewProfile.theme.buttonStyle)}`}
+                                    style={{ backgroundColor: previewProfile.theme.buttonColor, color: previewProfile.theme.buttonTextColor }}
+                                  >
+                                    <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000"></div>
+                                    <div className="flex items-center gap-3 relative z-10 w-full min-w-0">
+                                      {link.thumbnailUrl ? (
+                                        <img src={link.thumbnailUrl} alt={link.title} className="w-7 h-7 rounded-lg object-cover shadow-sm shrink-0" />
+                                      ) : (
+                                        <Icon size={18} className="drop-shadow-sm shrink-0" />
+                                      )}
+                                      <div className="text-left min-w-0 flex-1 overflow-hidden">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <p className="font-bold text-sm tracking-tight drop-shadow-sm leading-tight truncate">{link.title}</p>
+                                          {link.badge && link.badge !== 'none' && (
+                                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-current/15 shrink-0">
+                                              {link.badge}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {link.description && (
+                                          <p className="text-[11.5px] text-white/80 mt-1 whitespace-pre-wrap leading-tight text-left break-words">{link.description}</p>
+                                        )}
+                                      </div>
+                                      <ExternalLink size={14} className="opacity-0 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" />
+                                    </div>
+                                  </motion.a>
+                                );
+                              })}
+                          </AnimatePresence>
+                        </div>
+
+                        {/* Email Capture Widget in Preview */}
+                        {previewProfile.emailCaptureEnabled && (
+                          <div className="mt-6 p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md">
+                            <p className="text-xs font-bold mb-2.5 text-center opacity-90">
+                              Join my newsletter & updates
+                            </p>
+                            <EmailCaptureWidget
+                              username={previewProfile.username}
+                              buttonColor={previewProfile.theme.buttonColor}
+                              buttonTextColor={previewProfile.theme.buttonTextColor}
+                              buttonStyle={previewProfile.theme.buttonStyle}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="mt-12 pt-8 border-t border-current/15">
+                        <div className="flex justify-center gap-4 opacity-60">
+                          {previewProfile.links.filter(l => isLinkCurrentlyVisible(l) && l.type !== 'header').slice(0, 5).map((link, idx) => {
+                            const Icon = ICON_MAP[link.icon] || Globe;
+                            return <Icon key={idx} size={20} />;
+                          })}
+                        </div>
+                        {!previewProfile.hideBranding && (
+                          <a
+                            href="https://link-flow-program.vercel.app/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] mt-4 uppercase tracking-widest opacity-40 hover:opacity-80 transition-opacity cursor-pointer inline-block hover:underline"
+                          >
+                            Powered by LinkFlow
+                          </a>
+                        )}
+                      </div>
                     </div>
-                    <a
-                      href="https://link-flow-program.vercel.app/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[10px] mt-4 uppercase tracking-widest opacity-40 hover:opacity-80 transition-opacity cursor-pointer inline-block hover:underline"
-                    >
-                      Powered by LinkFlow
-                    </a>
-                  </div>
                   </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
           </div>
         )}
       </main>
 
       {/* Template Selection Modal */}
-      <AnimatePresence>
-        {showTemplateModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowTemplateModal(false)}
-              className="absolute inset-0 bg-slate-950/80 backdrop-blur-md"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.93, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.93, y: 20 }}
-              className="relative w-full max-w-4xl bg-slate-900 border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-            >
-              {/* Modal Top Header */}
-              <div className="p-5 sm:p-6 border-b border-white/10 flex items-center justify-between bg-slate-950/40">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
-                    <Sparkles size={20} />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-extrabold text-white tracking-tight">
-                      Template Gallery
-                    </h2>
-                    <p className="text-xs text-slate-400">Choose from 20+ aesthetic themes or keep your default classic</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowTemplateModal(false)}
-                  className="p-2 hover:bg-white/10 rounded-full transition-colors text-slate-400 hover:text-white"
+      <Dialog open={showTemplateModal} onOpenChange={(open) => { if (!open) setShowTemplateModal(false); }}>
+        <AnimatePresence>
+          {showTemplateModal && (
+            <DialogPortal forceMount>
+              <DialogOverlay asChild forceMount>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2, ease: 'easeOut' }}
+                />
+              </DialogOverlay>
+
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 pointer-events-none">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  className="w-full max-w-4xl pointer-events-auto"
                 >
-                  <Plus size={22} className="rotate-45" />
-                </button>
-              </div>
-
-              {/* Controls Bar: Search & Category Pills */}
-              <div className="p-4 sm:px-6 bg-slate-950/60 border-b border-white/5 space-y-3 shrink-0">
-                {/* Search Bar */}
-                <div className="relative">
-                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={templateSearchQuery}
-                    onChange={(e) => setTemplateSearchQuery(e.target.value)}
-                    placeholder="Search templates by name, vibe (e.g., dark, minimal, pink)..."
-                    className="w-full pl-10 pr-4 py-2 bg-slate-900/80 border border-white/10 rounded-xl text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-all"
-                  />
-                  {templateSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setTemplateSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                {/* Category Pills */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide text-xs">
-                  {TEMPLATE_CATEGORIES.map((cat) => {
-                    const isSelected = selectedTemplateCategory === cat;
-                    const count = cat === 'All' ? TEMPLATES.length : TEMPLATES.filter(t => t.category === cat).length;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setSelectedTemplateCategory(cat)}
-                        className={`px-3 py-1.5 rounded-full whitespace-nowrap transition-all flex items-center gap-1.5 text-xs font-semibold ${
-                          isSelected
-                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                            : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 hover:text-white'
-                        }`}
-                      >
-                        <span>{cat}</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-indigo-700 text-indigo-100' : 'bg-slate-900 text-slate-400'}`}>
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Templates Grid Content */}
-              <div className="p-4 sm:p-6 overflow-y-auto flex-1">
-                {(() => {
-                  const filtered = TEMPLATES.filter((tpl) => {
-                    const matchCategory = selectedTemplateCategory === 'All' || tpl.category === selectedTemplateCategory;
-                    const query = templateSearchQuery.trim().toLowerCase();
-                    const matchQuery =
-                      !query ||
-                      tpl.name.toLowerCase().includes(query) ||
-                      tpl.description.toLowerCase().includes(query) ||
-                      tpl.category.toLowerCase().includes(query);
-                    return matchCategory && matchQuery;
-                  });
-
-                  if (filtered.length === 0) {
-                    return (
-                      <div className="py-16 text-center">
-                        <Palette size={32} className="mx-auto text-slate-600 mb-2" />
-                        <p className="text-sm font-bold text-slate-300">No templates found</p>
-                        <p className="text-xs text-slate-500 mt-1">Try another search term or select another category</p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedTemplateCategory('All');
-                            setTemplateSearchQuery('');
-                          }}
-                          className="mt-4 px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-indigo-400 rounded-xl"
-                        >
-                          Reset Filters
-                        </button>
+                  <DialogContent className="max-w-4xl max-h-[88dvh] flex flex-col overflow-hidden p-0">
+                    {/* Modal Header */}
+                    <DialogHeader className="px-5 py-4 sm:px-6 sm:py-5 border-b border-border pr-14 shrink-0">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                          <Sparkles size={18} aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <DialogTitle className="text-lg font-bold text-foreground">
+                            Template Gallery
+                          </DialogTitle>
+                          <DialogDescription className="mt-0.5">
+                            Choose from {TEMPLATES.length} curated themes or keep your classic look
+                          </DialogDescription>
+                        </div>
                       </div>
-                    );
-                  }
+                    </DialogHeader>
 
-                  return (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                      {filtered.map((tpl) => {
-                        const active = isTemplateActive(tpl.theme, profile.theme);
-                        return (
-                          <div
-                            key={tpl.id}
-                            className={`group relative rounded-2xl border transition-all flex flex-col justify-between overflow-hidden p-3.5 ${
-                              active
-                                ? 'border-indigo-500 bg-indigo-500/10 ring-2 ring-indigo-500/50 shadow-xl'
-                                : 'border-white/10 bg-slate-950/50 hover:border-indigo-500/40 hover:bg-slate-950/80 hover:shadow-lg'
-                            }`}
+                    {/* Search & Category Filters */}
+                    <div className="px-5 py-3.5 sm:px-6 bg-secondary/40 border-b border-border space-y-3 shrink-0">
+                      <div className="relative">
+                        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                        <input
+                          type="text"
+                          value={templateSearchQuery}
+                          onChange={(e) => setTemplateSearchQuery(e.target.value)}
+                          placeholder="Search templates by name, vibe (e.g., dark, minimal, rose)..."
+                          className="w-full h-10 pl-10 pr-16 bg-background border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all"
+                        />
+                        {templateSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setTemplateSearchQuery('')}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground hover:text-foreground"
                           >
-                            <div>
-                              {/* Realistic Mini Preview Phone */}
-                              <div
-                                className="w-full aspect-[16/10] rounded-xl p-3 flex flex-col items-center justify-center gap-1.5 shadow-inner border border-white/5 relative overflow-hidden mb-3"
-                                style={{ backgroundColor: tpl.theme.backgroundColor }}
-                              >
-                                {/* Mini Avatar dot with gradient border */}
-                                <div className="w-5 h-5 rounded-full p-[1px] bg-gradient-to-tr from-indigo-500 to-pink-500 shadow-sm">
-                                  <div className="w-full h-full rounded-full bg-slate-900/60" />
-                                </div>
-                                {/* Mini username bar */}
-                                <div
-                                  className="w-16 h-1.5 rounded-full opacity-70 mb-0.5"
-                                  style={{ backgroundColor: tpl.theme.textColor }}
-                                />
-                                {/* 3 Mini Link button bars */}
-                                <div
-                                  className={`w-full h-2.5 shadow-sm flex items-center px-1.5 ${getButtonStyleClasses(tpl.theme.buttonStyle)}`}
-                                  style={{ backgroundColor: tpl.theme.buttonColor }}
-                                >
-                                  <div className="w-8 h-1 rounded-full opacity-60" style={{ backgroundColor: tpl.theme.buttonTextColor }} />
-                                </div>
-                                <div
-                                  className={`w-full h-2.5 shadow-sm flex items-center px-1.5 opacity-90 ${getButtonStyleClasses(tpl.theme.buttonStyle)}`}
-                                  style={{ backgroundColor: tpl.theme.buttonColor }}
-                                >
-                                  <div className="w-12 h-1 rounded-full opacity-60" style={{ backgroundColor: tpl.theme.buttonTextColor }} />
-                                </div>
-                                <div
-                                  className={`w-3/4 h-2.5 shadow-sm flex items-center px-1.5 opacity-80 ${getButtonStyleClasses(tpl.theme.buttonStyle)}`}
-                                  style={{ backgroundColor: tpl.theme.buttonColor }}
-                                >
-                                  <div className="w-10 h-1 rounded-full opacity-60" style={{ backgroundColor: tpl.theme.buttonTextColor }} />
-                                </div>
-                              </div>
+                            Clear
+                          </button>
+                        )}
+                      </div>
 
-                              {/* Template Info */}
-                              <div className="space-y-1 mb-3">
-                                <div className="flex items-center justify-between gap-1">
-                                  <h3 className="text-sm font-extrabold text-white truncate">{tpl.name}</h3>
-                                  {tpl.badge && (
-                                    <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-tight shrink-0 ${
-                                      tpl.badge === 'Default'
-                                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold'
-                                        : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                                    }`}>
-                                      {tpl.badge}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-                                  <span className="font-semibold text-indigo-400">{tpl.category}</span>
-                                  <span>•</span>
-                                  <span className="capitalize">{tpl.theme.buttonStyle || 'rounded'} shape</span>
-                                </div>
-                                <p className="text-[11px] text-slate-400 line-clamp-2 leading-relaxed">
-                                  {tpl.description}
-                                </p>
-                              </div>
-                            </div>
-
-                            {/* Action Button */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {TEMPLATE_CATEGORIES.map((cat) => {
+                          const isSelected = selectedTemplateCategory === cat;
+                          const count = cat === 'All' ? TEMPLATES.length : TEMPLATES.filter(t => t.category === cat).length;
+                          return (
                             <button
+                              key={cat}
                               type="button"
-                              onClick={() => {
-                                setProfile({ ...profile, theme: { ...tpl.theme } });
-                                setShowTemplateModal(false);
-                              }}
-                              className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                                active
-                                  ? 'bg-indigo-600 text-white shadow-md'
-                                  : 'bg-white/5 hover:bg-indigo-600 hover:text-white text-slate-300 border border-white/10'
-                              }`}
+                              onClick={() => setSelectedTemplateCategory(cat)}
+                              className={`h-8 px-3 rounded-full whitespace-nowrap transition-all flex items-center gap-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isSelected
+                                ? 'bg-primary text-primary-foreground shadow-xs'
+                                : 'bg-background text-muted-foreground border border-border hover:text-foreground hover:bg-accent'
+                                }`}
                             >
-                              {active ? (
-                                <>
-                                  <Check size={13} />
-                                  <span>Active Theme</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles size={13} />
-                                  <span>Apply Theme</span>
-                                </>
-                              )}
+                              <span>{cat}</span>
+                              <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-secondary text-muted-foreground'
+                                }`}>
+                                {count}
+                              </span>
                             </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Templates Grid */}
+                    <div className="p-4 sm:p-6 overflow-y-auto flex-1">
+                      {(() => {
+                        const filtered = TEMPLATES.filter((tpl) => {
+                          const matchCategory = selectedTemplateCategory === 'All' || tpl.category === selectedTemplateCategory;
+                          const query = templateSearchQuery.trim().toLowerCase();
+                          const matchQuery =
+                            !query ||
+                            tpl.name.toLowerCase().includes(query) ||
+                            tpl.description.toLowerCase().includes(query) ||
+                            tpl.category.toLowerCase().includes(query);
+                          return matchCategory && matchQuery;
+                        });
+
+                        if (filtered.length === 0) {
+                          return (
+                            <div className="py-16 text-center">
+                              <Palette size={32} className="mx-auto text-muted-foreground mb-2" aria-hidden="true" />
+                              <p className="text-sm font-semibold text-foreground">No templates found</p>
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Try another search term or select a different category
+                              </p>
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedTemplateCategory('All');
+                                  setTemplateSearchQuery('');
+                                }}
+                                className="mt-4"
+                              >
+                                Reset Filters
+                              </Button>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                            {filtered.map((tpl) => {
+                              const active = isTemplateActive(tpl.theme, profile.theme);
+                              return (
+                                <div
+                                  key={tpl.id}
+                                  className={`group relative rounded-2xl border transition-all flex flex-col justify-between overflow-hidden p-3.5 ${active
+                                    ? 'border-primary bg-primary/5 ring-2 ring-primary/30 shadow-md'
+                                    : 'border-border bg-secondary/30 hover:border-primary/40 hover:bg-secondary/60 hover:shadow-sm'
+                                    }`}
+                                >
+                                  <div>
+                                    {/* Mini Preview */}
+                                    <div
+                                      className="w-full aspect-[16/10] rounded-xl p-3 flex flex-col items-center justify-center gap-1.5 border border-black/10 dark:border-white/10 relative overflow-hidden mb-3"
+                                      style={{ backgroundColor: tpl.theme.backgroundColor }}
+                                    >
+                                      <div className="w-5 h-5 rounded-full p-[1.5px] bg-gradient-to-tr from-indigo-500 to-pink-500 shadow-xs">
+                                        <div className="w-full h-full rounded-full opacity-80" style={{ backgroundColor: tpl.theme.buttonColor }} />
+                                      </div>
+                                      <div
+                                        className="w-16 h-1.5 rounded-full opacity-75 mb-0.5"
+                                        style={{ backgroundColor: tpl.theme.textColor }}
+                                      />
+                                      {[1, 0.9, 0.78].map((op, i) => (
+                                        <div
+                                          key={i}
+                                          className={`${i === 2 ? 'w-3/4' : 'w-full'} h-2.5 flex items-center px-1.5 ${getButtonStyleClasses(tpl.theme.buttonStyle)}`}
+                                          style={{ backgroundColor: tpl.theme.buttonColor, opacity: op }}
+                                        >
+                                          <div
+                                            className="w-10 h-1 rounded-full opacity-70"
+                                            style={{ backgroundColor: tpl.theme.buttonTextColor }}
+                                          />
+                                        </div>
+                                      ))}
+                                    </div>
+
+                                    {/* Template Info */}
+                                    <div className="space-y-1 mb-3">
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <h3 className="text-sm font-bold text-foreground truncate">{tpl.name}</h3>
+                                        {tpl.badge && (
+                                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 border ${tpl.badge === 'Default'
+                                            ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/25'
+                                            : 'bg-primary/10 text-primary border-primary/20'
+                                            }`}>
+                                            {tpl.badge}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                        <span className="font-medium text-primary">{tpl.category}</span>
+                                        <span>•</span>
+                                        <span className="capitalize">{tpl.theme.buttonStyle || 'rounded'}</span>
+                                      </div>
+                                      <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                                        {tpl.description}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={active ? 'default' : 'outline'}
+                                    onClick={() => {
+                                      setProfile({ ...profile, theme: { ...tpl.theme } });
+                                      setShowTemplateModal(false);
+                                    }}
+                                    className="w-full h-9 rounded-xl text-xs font-semibold"
+                                  >
+                                    {active ? (
+                                      <>
+                                        <Check size={13} aria-hidden="true" />
+                                        <span>Active Theme</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Sparkles size={13} aria-hidden="true" />
+                                        <span>Apply Theme</span>
+                                      </>
+                                    )}
+                                  </Button>
+                                </div>
+                              );
+                            })}
                           </div>
                         );
-                      })}
+                      })()}
                     </div>
-                  );
-                })()}
-              </div>
 
-              {/* Modal Footer */}
-              <div className="p-4 sm:px-6 bg-slate-950/60 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
-                <span>{TEMPLATES.length} pre-designed aesthetic themes available</span>
-                <button
-                  type="button"
-                  onClick={() => setShowTemplateModal(false)}
-                  className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition-all"
-                >
-                  Done
-                </button>
+                    {/* Modal Footer */}
+                    <div className="px-5 py-3.5 sm:px-6 bg-secondary/40 border-t border-border flex items-center justify-between text-xs text-muted-foreground shrink-0">
+                      <span>{TEMPLATES.length} curated themes available</span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setShowTemplateModal(false)}
+                        className="px-5"
+                      >
+                        Done
+                      </Button>
+                    </div>
+                  </DialogContent>
+                </motion.div>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </DialogPortal>
+          )}
+        </AnimatePresence>
+      </Dialog>
 
       {/* Choose Username Modal */}
       {!loading && !isFetching && user && profile.username && profile.username === user.uid && (
@@ -3690,7 +4745,7 @@ export default function App() {
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         username={profile.username}
-        profileUrl={`${window.location.origin}/${profile.username}`}
+        profileUrl={`${window.location.origin}/${profile.username}?src=qr`}
         avatarUrl={profile.avatarUrl}
       />
 

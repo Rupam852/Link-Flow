@@ -1,5 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, ExternalLink, AlertCircle, Copy, Check, X } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Play, Pause, ExternalLink, AlertCircle, Copy, Check } from 'lucide-react';
+import {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from './ui/dialog';
+import { Button } from './ui/button';
 
 interface MediaEmbedProps {
   url: string;
@@ -77,8 +88,6 @@ export function InAppBrowserNotice({ onOpen }: { onOpen: () => void }) {
 export function InAppBrowserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
 
-  if (!isOpen) return null;
-
   const handleCopy = () => {
     if (typeof window !== 'undefined') {
       navigator.clipboard.writeText(window.location.href);
@@ -88,69 +97,85 @@ export function InAppBrowserModal({ isOpen, onClose }: { isOpen: boolean; onClos
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-sm rounded-3xl bg-slate-900 border border-white/10 p-5 shadow-2xl relative text-left"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
-        >
-          <X size={16} />
-        </button>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <AnimatePresence>
+        {isOpen && (
+          <DialogPortal forceMount>
+            <DialogOverlay asChild forceMount>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+              />
+            </DialogOverlay>
 
-        <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 mb-3.5 shadow-lg">
-          <AlertCircle size={24} />
-        </div>
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full max-w-sm pointer-events-auto"
+              >
+                <DialogContent className="max-w-sm p-5 sm:p-6 text-left">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-500 mb-3.5">
+                    <AlertCircle size={22} aria-hidden="true" />
+                  </div>
 
-        <h3 className="text-base font-extrabold text-white mb-1.5">
-          Open in Chrome to Play
-        </h3>
-        <p className="text-xs text-slate-300 leading-relaxed mb-4">
-          Instagram and LinkedIn in-app browsers restrict background audio & video playback inside iframes. Open this link in Chrome for full uninterrupted playback.
-        </p>
+                  <DialogHeader className="mb-4">
+                    <DialogTitle className="text-base font-bold text-foreground">
+                      Open in Browser to Play
+                    </DialogTitle>
+                    <DialogDescription className="text-xs text-muted-foreground leading-relaxed mt-1">
+                      Instagram and LinkedIn in-app browsers restrict audio &amp; video playback inside embeds. Open this link in Chrome or Safari for full playback.
+                    </DialogDescription>
+                  </DialogHeader>
 
-        <div className="space-y-2 mb-4">
-          <button
-            type="button"
-            onClick={() => openInExternalBrowser()}
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:to-pink-600 text-white font-bold text-xs tracking-wider uppercase flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-all"
-          >
-            <span>Open in Chrome</span>
-            <ExternalLink size={15} />
-          </button>
+                  <div className="space-y-2 mb-4">
+                    <Button
+                      type="button"
+                      onClick={() => openInExternalBrowser()}
+                      className="w-full h-11 rounded-xl text-xs font-semibold"
+                    >
+                      <span>Open in Chrome</span>
+                      <ExternalLink size={15} aria-hidden="true" />
+                    </Button>
 
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="w-full py-2.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-semibold text-xs flex items-center justify-center gap-2 active:scale-95 transition-all"
-          >
-            {copied ? (
-              <>
-                <Check size={14} className="text-emerald-400" />
-                <span className="text-emerald-400 font-bold">Link Copied! Paste in Chrome</span>
-              </>
-            ) : (
-              <>
-                <Copy size={14} className="text-slate-300" />
-                <span>Copy Page Link</span>
-              </>
-            )}
-          </button>
-        </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleCopy}
+                      className="w-full h-10 rounded-xl text-xs font-semibold"
+                    >
+                      {copied ? (
+                        <>
+                          <Check size={14} className="text-emerald-500" aria-hidden="true" />
+                          <span className="text-emerald-500">Link Copied! Paste in Browser</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={14} aria-hidden="true" />
+                          <span>Copy Page Link</span>
+                        </>
+                      )}
+                    </Button>
+                  </div>
 
-        <div className="p-3 rounded-xl bg-white/[0.04] border border-white/5 text-[11px] text-slate-400 leading-normal">
-          <p className="font-semibold text-slate-200 mb-1">💡 Quick Tip for Instagram / LinkedIn:</p>
-          <p>
-            Tap the <span className="font-bold text-white">3 dots (•••)</span> in the top-right corner of your screen and select <span className="font-bold text-white">"Open in external browser"</span> or <span className="font-bold text-white">"Open in Chrome"</span>.
-          </p>
-        </div>
-      </div>
-    </div>
+                  <div className="p-3 rounded-xl bg-secondary/70 border border-border text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="font-semibold text-foreground mb-1">Quick Tip:</p>
+                    <p>
+                      Tap the <span className="font-semibold text-foreground">3 dots (•••)</span> in the top-right corner and choose{' '}
+                      <span className="font-semibold text-foreground">&ldquo;Open in external browser&rdquo;</span>.
+                    </p>
+                  </div>
+                </DialogContent>
+              </motion.div>
+            </div>
+          </DialogPortal>
+        )}
+      </AnimatePresence>
+    </Dialog>
   );
 }
 

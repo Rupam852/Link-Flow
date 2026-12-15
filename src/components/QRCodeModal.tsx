@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { QrCode, Download, X, Copy, Check, Sparkles, Image as ImageIcon, Share2 } from 'lucide-react';
+import { QrCode, Download, Copy, Check, Image as ImageIcon, Palette, Sparkles } from 'lucide-react';
 import QRCode from 'qrcode';
+import {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from './ui/dialog';
+import { Button } from './ui/button';
 
 export interface QRTheme {
   id: string;
@@ -12,11 +22,11 @@ export interface QRTheme {
 }
 
 export const QR_THEMES: QRTheme[] = [
-  { id: 'indigo', name: 'Cyber Indigo', gradient: ['#6366f1', '#06b6d4'], glow: 'rgba(99, 102, 241, 0.45)', bgDark: '#080d1a' },
-  { id: 'sunset', name: 'Neon Sunset', gradient: ['#ec4899', '#f97316'], glow: 'rgba(236, 72, 153, 0.45)', bgDark: '#120814' },
-  { id: 'emerald', name: 'Emerald Luxe', gradient: ['#10b981', '#14b8a6'], glow: 'rgba(16, 185, 129, 0.45)', bgDark: '#071410' },
-  { id: 'violet', name: 'Royal Violet', gradient: ['#8b5cf6', '#d946ef'], glow: 'rgba(139, 92, 246, 0.45)', bgDark: '#0f0a1c' },
-  { id: 'platinum', name: 'Pure Platinum', gradient: ['#f8fafc', '#94a3b8'], glow: 'rgba(248, 250, 252, 0.35)', bgDark: '#0b0f19' },
+  { id: 'indigo', name: 'Cyber Indigo', gradient: ['#6366f1', '#06b6d4'], glow: 'rgba(99, 102, 241, 0.35)', bgDark: '#080d1a' },
+  { id: 'sunset', name: 'Neon Sunset', gradient: ['#ec4899', '#f97316'], glow: 'rgba(236, 72, 153, 0.35)', bgDark: '#120814' },
+  { id: 'emerald', name: 'Emerald Luxe', gradient: ['#10b981', '#14b8a6'], glow: 'rgba(16, 185, 129, 0.35)', bgDark: '#071410' },
+  { id: 'violet', name: 'Royal Violet', gradient: ['#8b5cf6', '#d946ef'], glow: 'rgba(139, 92, 246, 0.35)', bgDark: '#0f0a1c' },
+  { id: 'platinum', name: 'Pure Platinum', gradient: ['#f8fafc', '#94a3b8'], glow: 'rgba(148, 163, 184, 0.25)', bgDark: '#0b0f19' },
 ];
 
 interface QRCodeModalProps {
@@ -34,7 +44,7 @@ export default function QRCodeModal({
   profileUrl,
   avatarUrl,
 }: QRCodeModalProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [selectedTheme, setSelectedTheme] = useState<QRTheme>(QR_THEMES[0]);
   const [centerBadge, setCenterBadge] = useState<'app_logo' | 'avatar' | 'none'>('app_logo');
   const [isCopied, setIsCopied] = useState(false);
@@ -43,8 +53,7 @@ export default function QRCodeModal({
   // Draw the custom unique QR code on the canvas
   const drawQRCode = async (
     targetCanvas: HTMLCanvasElement,
-    size: number = 600,
-    forExport: boolean = false
+    size: number = 600
   ): Promise<void> => {
     return new Promise((resolve) => {
       targetCanvas.width = size;
@@ -114,7 +123,6 @@ export default function QRCodeModal({
         const eyeY = padding + startRow * moduleSize;
         const eyeSize = 7 * moduleSize;
 
-        // Outer smooth squircle
         ctx.lineWidth = moduleSize * 0.95;
         ctx.strokeStyle = selectedTheme.gradient[0];
         ctx.beginPath();
@@ -127,7 +135,6 @@ export default function QRCodeModal({
         );
         ctx.stroke();
 
-        // Inner eye iris pill
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.roundRect(
@@ -140,9 +147,9 @@ export default function QRCodeModal({
         ctx.fill();
       };
 
-      drawEye(0, 0); // Top-left
-      drawEye(0, moduleCount - 7); // Top-right
-      drawEye(moduleCount - 7, 0); // Bottom-left
+      drawEye(0, 0);
+      drawEye(0, moduleCount - 7);
+      drawEye(moduleCount - 7, 0);
 
       // 5. Center Badge with App Logo or User Avatar
       if (centerBadge === 'none') {
@@ -155,7 +162,6 @@ export default function QRCodeModal({
       const badgeDiameter = moduleSize * 8.4;
       const badgeRadius = badgeDiameter / 2;
 
-      // Outer badge circle with glow
       ctx.save();
       ctx.shadowColor = selectedTheme.glow;
       ctx.shadowBlur = size * 0.035;
@@ -169,7 +175,6 @@ export default function QRCodeModal({
       ctx.stroke();
       ctx.restore();
 
-      // Load logo image
       const imgUrl = centerBadge === 'avatar' && avatarUrl ? avatarUrl : '/favicon.png';
       const logoImg = new Image();
       logoImg.crossOrigin = 'anonymous';
@@ -191,12 +196,11 @@ export default function QRCodeModal({
         resolve();
       };
       logoImg.onerror = () => {
-        // Fallback: infinity loop / electric symbol
         ctx.fillStyle = '#ffffff';
         ctx.font = `bold ${Math.round(badgeRadius * 0.9)}px system-ui`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚡', centerX, centerY);
+        ctx.fillText('LF', centerX, centerY);
         resolve();
       };
       logoImg.src = imgUrl;
@@ -204,11 +208,10 @@ export default function QRCodeModal({
   };
 
   useEffect(() => {
-    if (!isOpen || !canvasRef.current) return;
-    drawQRCode(canvasRef.current, 600);
-  }, [isOpen, profileUrl, selectedTheme, centerBadge, avatarUrl]);
+    if (!isOpen || !canvasEl) return;
+    drawQRCode(canvasEl, 600);
+  }, [isOpen, canvasEl, profileUrl, selectedTheme, centerBadge, avatarUrl]);
 
-  // Download high-resolution branded poster card
   const handleDownloadPoster = async () => {
     setIsDownloading(true);
 
@@ -218,18 +221,15 @@ export default function QRCodeModal({
     const ctx = posterCanvas.getContext('2d');
     if (!ctx) return;
 
-    // Background gradient
     ctx.fillStyle = '#070a13';
     ctx.fillRect(0, 0, 800, 1040);
 
-    // Ambient radial glow behind card
     const radialGlow = ctx.createRadialGradient(400, 480, 50, 400, 480, 450);
     radialGlow.addColorStop(0, selectedTheme.glow);
     radialGlow.addColorStop(1, 'transparent');
     ctx.fillStyle = radialGlow;
     ctx.fillRect(0, 0, 800, 1040);
 
-    // Poster Frame Card
     ctx.fillStyle = '#0b0f19';
     ctx.beginPath();
     ctx.roundRect(40, 40, 720, 960, 36);
@@ -239,7 +239,6 @@ export default function QRCodeModal({
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // App Branding Header
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 24px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
@@ -253,12 +252,10 @@ export default function QRCodeModal({
     ctx.font = '14px system-ui, -apple-system, sans-serif';
     ctx.fillText('Scan with camera to connect instantly', 400, 195);
 
-    // Draw the QR Code in the middle
     const qrCanvas = document.createElement('canvas');
-    await drawQRCode(qrCanvas, 520, true);
+    await drawQRCode(qrCanvas, 520);
     ctx.drawImage(qrCanvas, 140, 240, 520, 520);
 
-    // Profile URL pill badge
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
     ctx.roundRect(140, 800, 520, 52, 16);
@@ -273,12 +270,10 @@ export default function QRCodeModal({
     ctx.textAlign = 'center';
     ctx.fillText(profileUrl, 400, 832);
 
-    // Footer signature
     ctx.fillStyle = '#64748b';
     ctx.font = '12px system-ui, -apple-system, sans-serif';
-    ctx.fillText('⚡ POWERED BY LINKFLOW • ALL-IN-ONE BIO LINK', 400, 940);
+    ctx.fillText('POWERED BY LINKFLOW • ALL-IN-ONE BIO LINK', 400, 940);
 
-    // Trigger download
     const link = document.createElement('a');
     link.download = `linkflow-qr-card-${username}.png`;
     link.href = posterCanvas.toDataURL('image/png');
@@ -287,11 +282,10 @@ export default function QRCodeModal({
     setTimeout(() => setIsDownloading(false), 800);
   };
 
-  // Download raw standalone QR code PNG
   const handleDownloadQROnly = async () => {
     setIsDownloading(true);
     const qrCanvas = document.createElement('canvas');
-    await drawQRCode(qrCanvas, 800, true);
+    await drawQRCode(qrCanvas, 800);
 
     const link = document.createElement('a');
     link.download = `linkflow-qr-${username}.png`;
@@ -308,220 +302,208 @@ export default function QRCodeModal({
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-slate-950/85 backdrop-blur-md"
-          />
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <AnimatePresence>
+        {isOpen && (
+          <DialogPortal forceMount>
+            <DialogOverlay asChild forceMount>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+              />
+            </DialogOverlay>
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: 20 }}
-            transition={{ type: 'spring', damping: 22, stiffness: 300 }}
-            className="relative w-full max-w-md bg-slate-900 border border-white/10 rounded-3xl shadow-2xl overflow-hidden z-10 my-auto"
-          >
-            {/* Header */}
-            <div className="p-5 border-b border-white/10 flex items-center justify-between bg-slate-950/60">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-lg"
-                  style={{
-                    background: `linear-gradient(135deg, ${selectedTheme.gradient[0]}, ${selectedTheme.gradient[1]})`,
-                  }}
-                >
-                  <QrCode size={20} />
-                </div>
-                <div>
-                  <h2 className="text-base font-extrabold text-white tracking-tight flex items-center gap-1.5">
-                    <span>Premium QR Code</span>
-                    <Sparkles size={14} className="text-amber-400" />
-                  </h2>
-                  <p className="text-[11px] text-slate-400">Unique branded QR for @{username}</p>
-                </div>
-              </div>
-              <button
-                onClick={onClose}
-                className="p-1.5 hover:bg-white/10 rounded-full transition-colors text-slate-400 hover:text-white"
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto pointer-events-none">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full max-w-md pointer-events-auto"
               >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="p-5 sm:p-6 space-y-5">
-              {/* Center Canvas Display with Laser Scanner Beam */}
-              <div className="flex justify-center">
-                <div
-                  className="relative p-3.5 rounded-3xl border shadow-2xl transition-all duration-300 overflow-hidden"
-                  style={{
-                    backgroundColor: selectedTheme.bgDark,
-                    borderColor: `${selectedTheme.gradient[0]}40`,
-                    boxShadow: `0 20px 40px -10px ${selectedTheme.glow}`,
-                  }}
-                >
-                  {/* Modern corner bracket accents */}
-                  <div
-                    className="absolute top-2.5 left-2.5 w-6 h-6 border-t-2 border-l-2 rounded-tl-xl pointer-events-none"
-                    style={{ borderColor: selectedTheme.gradient[0] }}
-                  />
-                  <div
-                    className="absolute top-2.5 right-2.5 w-6 h-6 border-t-2 border-r-2 rounded-tr-xl pointer-events-none"
-                    style={{ borderColor: selectedTheme.gradient[1] }}
-                  />
-                  <div
-                    className="absolute bottom-2.5 left-2.5 w-6 h-6 border-b-2 border-l-2 rounded-bl-xl pointer-events-none"
-                    style={{ borderColor: selectedTheme.gradient[0] }}
-                  />
-                  <div
-                    className="absolute bottom-2.5 right-2.5 w-6 h-6 border-b-2 border-r-2 rounded-br-xl pointer-events-none"
-                    style={{ borderColor: selectedTheme.gradient[1] }}
-                  />
-
-                  {/* Canvas Output */}
-                  <canvas
-                    ref={canvasRef}
-                    className="rounded-2xl block w-[240px] h-[240px] sm:w-[270px] sm:h-[270px]"
-                  />
-
-                  {/* Ambient laser scanner line */}
-                  <motion.div
-                    animate={{ y: [0, 240, 0] }}
-                    transition={{ repeat: Infinity, duration: 3, ease: 'easeInOut' }}
-                    className="absolute left-4 right-4 h-0.5 opacity-60 pointer-events-none"
-                    style={{
-                      background: `linear-gradient(to right, transparent, ${selectedTheme.gradient[0]}, ${selectedTheme.gradient[1]}, transparent)`,
-                      boxShadow: `0 0 12px ${selectedTheme.gradient[0]}`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Theme Selector */}
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
-                  <span>🎨</span> Choose Color Palette
-                </label>
-                <div className="grid grid-cols-5 gap-2">
-                  {QR_THEMES.map((theme) => {
-                    const isSelected = selectedTheme.id === theme.id;
-                    return (
-                      <button
-                        key={theme.id}
-                        type="button"
-                        onClick={() => setSelectedTheme(theme)}
-                        className={`h-10 rounded-xl p-1 transition-all flex items-center justify-center relative border ${
-                          isSelected
-                            ? 'border-white scale-105 shadow-md shadow-indigo-500/30'
-                            : 'border-white/10 hover:border-white/30 opacity-75 hover:opacity-100'
-                        }`}
-                        title={theme.name}
+                <DialogContent className="max-h-[90dvh] overflow-y-auto p-0">
+                  {/* Header */}
+                  <DialogHeader className="px-6 py-5 border-b border-border pr-12">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
+                        style={{
+                          background: `linear-gradient(135deg, ${selectedTheme.gradient[0]}, ${selectedTheme.gradient[1]})`,
+                        }}
                       >
-                        <div
-                          className="w-full h-full rounded-lg"
-                          style={{
-                            background: `linear-gradient(135deg, ${theme.gradient[0]}, ${theme.gradient[1]})`,
-                          }}
+                        <QrCode size={18} aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0">
+                        <DialogTitle className="text-foreground">Share QR Code</DialogTitle>
+                        <DialogDescription className="truncate mt-1">
+                          Branded profile card for @{username}
+                        </DialogDescription>
+                      </div>
+                    </div>
+                  </DialogHeader>
+
+                  <div className="p-6 space-y-5">
+                    {/* QR Preview Card */}
+                    <div className="flex justify-center">
+                      <div
+                        className="relative p-3 rounded-2xl border border-border transition-shadow duration-300"
+                        style={{
+                          backgroundColor: selectedTheme.bgDark,
+                          boxShadow: `0 16px 36px -12px ${selectedTheme.glow}`,
+                        }}
+                      >
+                        <canvas
+                          ref={setCanvasEl}
+                          className="rounded-xl block w-56 h-56 sm:w-64 sm:h-64"
                         />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                      </div>
+                    </div>
 
-              {/* Center Logo Selector */}
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 flex items-center gap-1.5">
-                  <span>⚡</span> Center Badge
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCenterBadge('app_logo')}
-                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 ${
-                      centerBadge === 'app_logo'
-                        ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/50 shadow-sm'
-                        : 'bg-slate-950/40 text-slate-400 border-white/5 hover:border-white/10'
-                    }`}
-                  >
-                    <img src="/favicon.png" alt="App Logo" className="w-3.5 h-3.5 rounded object-cover" />
-                    <span>App Logo</span>
-                  </button>
+                    {/* Color Palette */}
+                    <div className="space-y-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                        <Palette size={13} aria-hidden="true" />
+                        Color Palette
+                      </span>
+                      <div className="grid grid-cols-5 gap-2.5">
+                        {QR_THEMES.map((theme) => {
+                          const isSelected = selectedTheme.id === theme.id;
+                          return (
+                            <button
+                              key={theme.id}
+                              type="button"
+                              onClick={() => setSelectedTheme(theme)}
+                              aria-label={theme.name}
+                              aria-pressed={isSelected}
+                              title={theme.name}
+                              className={`h-9 rounded-xl p-1 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                isSelected
+                                  ? 'ring-2 ring-primary ring-offset-2 ring-offset-popover scale-[1.03]'
+                                  : 'border border-border opacity-75 hover:opacity-100'
+                              }`}
+                            >
+                              <div
+                                className="w-full h-full rounded-lg"
+                                style={{
+                                  background: `linear-gradient(135deg, ${theme.gradient[0]}, ${theme.gradient[1]})`,
+                                }}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setCenterBadge('avatar')}
-                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 ${
-                      centerBadge === 'avatar'
-                        ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/50 shadow-sm'
-                        : 'bg-slate-950/40 text-slate-400 border-white/5 hover:border-white/10'
-                    }`}
-                  >
-                    <ImageIcon size={13} />
-                    <span>My Avatar</span>
-                  </button>
+                    {/* Center Badge Segmented Control */}
+                    <div className="space-y-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                        <Sparkles size={13} aria-hidden="true" />
+                        Center Badge
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Center badge style"
+                        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-secondary border border-border"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCenterBadge('app_logo')}
+                          aria-pressed={centerBadge === 'app_logo'}
+                          className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            centerBadge === 'app_logo'
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <img src="/favicon.png" alt="" className="w-3.5 h-3.5 rounded object-cover" />
+                          <span>App Logo</span>
+                        </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setCenterBadge('none')}
-                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 ${
-                      centerBadge === 'none'
-                        ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/50 shadow-sm'
-                        : 'bg-slate-950/40 text-slate-400 border-white/5 hover:border-white/10'
-                    }`}
-                  >
-                    <span>Clean</span>
-                  </button>
-                </div>
-              </div>
+                        <button
+                          type="button"
+                          onClick={() => setCenterBadge('avatar')}
+                          aria-pressed={centerBadge === 'avatar'}
+                          className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            centerBadge === 'avatar'
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <ImageIcon size={13} aria-hidden="true" />
+                          <span>My Avatar</span>
+                        </button>
 
-              {/* Profile Link Display + Copy */}
-              <div className="flex items-center gap-2 w-full bg-slate-950/60 border border-white/8 rounded-2xl px-4 py-2.5">
-                <span className="flex-1 text-xs text-indigo-300 font-mono truncate">{profileUrl}</span>
-                <button
-                  type="button"
-                  onClick={handleCopyUrl}
-                  className="shrink-0 p-1.5 rounded-lg hover:bg-white/10 transition-colors text-slate-400 hover:text-white"
-                  title="Copy Profile Link"
-                >
-                  {isCopied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                </button>
-              </div>
+                        <button
+                          type="button"
+                          onClick={() => setCenterBadge('none')}
+                          aria-pressed={centerBadge === 'none'}
+                          className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            centerBadge === 'none'
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <span>Clean</span>
+                        </button>
+                      </div>
+                    </div>
 
-              {/* Download Buttons */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadPoster}
-                  disabled={isDownloading}
-                  className="w-full flex items-center justify-center gap-2 py-3 text-white rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wider transition-all shadow-xl active:scale-95 disabled:opacity-60"
-                  style={{
-                    background: `linear-gradient(135deg, ${selectedTheme.gradient[0]}, ${selectedTheme.gradient[1]})`,
-                    boxShadow: `0 10px 25px -5px ${selectedTheme.glow}`,
-                  }}
-                >
-                  <Download size={16} />
-                  <span>{isDownloading ? 'Generating Card...' : 'Download Branded Card Poster'}</span>
-                </button>
+                    {/* Profile URL Copy Bar */}
+                    <div className="flex items-center gap-2 rounded-xl bg-secondary/70 border border-border pl-3.5 pr-1.5 py-1.5">
+                      <span className="flex-1 text-xs text-muted-foreground font-mono truncate">
+                        {profileUrl}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={handleCopyUrl}
+                        aria-label={isCopied ? 'Copied profile link' : 'Copy profile link'}
+                        className="h-8 w-8 rounded-lg shrink-0"
+                      >
+                        {isCopied ? (
+                          <Check size={14} className="text-emerald-500" aria-hidden="true" />
+                        ) : (
+                          <Copy size={14} aria-hidden="true" />
+                        )}
+                      </Button>
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={handleDownloadQROnly}
-                  disabled={isDownloading}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white rounded-2xl text-xs font-bold transition-all active:scale-95 disabled:opacity-60"
-                >
-                  <QrCode size={14} />
-                  <span>Download Standalone QR Only (PNG)</span>
-                </button>
-              </div>
+                    {/* Download Actions */}
+                    <div className="space-y-2 pt-1">
+                      <Button
+                        type="button"
+                        onClick={handleDownloadPoster}
+                        disabled={isDownloading}
+                        className="w-full h-11 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-md"
+                        style={{
+                          background: `linear-gradient(135deg, ${selectedTheme.gradient[0]}, ${selectedTheme.gradient[1]})`,
+                        }}
+                      >
+                        <Download size={16} aria-hidden="true" />
+                        <span>{isDownloading ? 'Generating Card...' : 'Download Branded Card'}</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleDownloadQROnly}
+                        disabled={isDownloading}
+                        className="w-full h-10 rounded-xl text-xs font-semibold"
+                      >
+                        <QrCode size={14} aria-hidden="true" />
+                        <span>Download QR Only (PNG)</span>
+                      </Button>
+                    </div>
+                  </div>
+                </DialogContent>
+              </motion.div>
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+          </DialogPortal>
+        )}
+      </AnimatePresence>
+    </Dialog>
   );
 }

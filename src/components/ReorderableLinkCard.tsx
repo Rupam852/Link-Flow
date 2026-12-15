@@ -2,19 +2,24 @@ import React, { useRef, useState } from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'motion/react';
 import {
   GripVertical,
-  ChevronUp,
   ChevronDown,
   Trash2,
-  ExternalLink,
   Youtube,
   Sliders,
   Globe,
-  Sparkles,
+  Music,
+  Zap,
+  Calendar,
+  Tag,
+  Heading,
+  Lock,
 } from 'lucide-react';
 import { isYouTubeUrl, isEmbeddableUrl } from './MediaEmbed';
-import { ICON_MAP, detectIcon } from '../App';
+import { ICON_MAP, detectIcon, isLinkCurrentlyVisible } from '../App';
 import type { Link } from '../App';
 import { useThemeMode } from '../context/ThemeContext';
+import { Button } from './ui/button';
+import { DateTimePicker } from './ui/date-time-picker';
 
 interface ReorderableLinkCardProps {
   key?: React.Key;
@@ -33,12 +38,10 @@ interface ReorderableLinkCardProps {
 export default function ReorderableLinkCard({
   link,
   idx,
-  totalLinks,
   isExpanded,
   onToggleExpand,
   onUpdate,
   onDelete,
-  onMove,
   activeIconPickerIdx,
   setActiveIconPickerIdx,
 }: ReorderableLinkCardProps) {
@@ -59,7 +62,7 @@ export default function ReorderableLinkCard({
 
     if (clientY === null) return;
 
-    const threshold = 140; // 140px zone from top or bottom of viewport
+    const threshold = 140;
     const viewportHeight = window.innerHeight;
 
     if (clientY < threshold) {
@@ -81,7 +84,7 @@ export default function ReorderableLinkCard({
         navigator.vibrate(50);
       }
       dragControls.start(e.nativeEvent);
-    }, 400); // 400ms threshold for press-and-hold
+    }, 400);
   };
 
   const handleTouchMove = () => {
@@ -110,6 +113,85 @@ export default function ReorderableLinkCard({
   };
 
   const IconComp = ICON_MAP[link.icon] || Globe;
+  const isActive = link.isActive !== false;
+  const isHeader = link.type === 'header';
+  const isScheduledHidden = isActive && !isLinkCurrentlyVisible(link);
+  const hasSchedule = Boolean(link.scheduleStart || link.scheduleEnd);
+
+  if (isHeader) {
+    return (
+      <Reorder.Item
+        value={link}
+        id={link.id}
+        dragListener={false}
+        dragControls={dragControls}
+        onDrag={handleDrag}
+        onDragStart={() => setIsDragging(true)}
+        onDragEnd={() => setIsDragging(false)}
+        whileDrag={{ scale: 1.02, zIndex: 99, cursor: 'grabbing' }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        className={`rounded-2xl border px-3.5 py-2.5 transition-colors duration-200 relative ${
+          isDragging
+            ? 'bg-popover border-primary shadow-xl z-50'
+            : 'bg-secondary/60 border-dashed border-border hover:border-primary/40'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                dragControls.start(e);
+              }}
+              className="p-1.5 text-muted-foreground hover:text-primary cursor-grab active:cursor-grabbing rounded-lg hover:bg-accent transition-colors touch-none shrink-0"
+              title="Drag to reorder section"
+            >
+              <GripVertical size={16} aria-hidden="true" />
+            </div>
+            <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-primary/10 text-primary border border-primary/20 shrink-0">
+              <Heading size={14} aria-hidden="true" />
+            </span>
+            <input
+              type="text"
+              value={link.title}
+              placeholder="Section title (e.g. Socials)"
+              onChange={(e) => onUpdate({ ...link, title: e.target.value })}
+              className="w-full bg-transparent text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground placeholder:text-muted-foreground focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isActive}
+              aria-label={isActive ? 'Hide section' : 'Show section'}
+              onClick={() => onUpdate({ ...link, isActive: !isActive })}
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                isActive ? 'bg-emerald-500' : 'bg-secondary border border-border'
+              }`}
+            >
+              <span
+                className={`pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                  isActive ? 'translate-x-4.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onDelete}
+              aria-label="Delete section"
+              className="h-8 w-8 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      </Reorder.Item>
+    );
+  }
 
   return (
     <Reorder.Item
@@ -132,23 +214,21 @@ export default function ReorderableLinkCard({
         }
       }}
       whileDrag={{
-        scale: 1.025,
+        scale: 1.02,
         zIndex: 99,
-        boxShadow: isDark 
-          ? '0 25px 50px -12px rgba(99, 102, 241, 0.45), 0 0 0 2px rgba(129, 140, 248, 0.8)' 
-          : '0 25px 50px -12px rgba(99, 102, 241, 0.25), 0 0 0 2px rgba(99, 102, 241, 0.6)',
-        backgroundColor: isDark ? 'rgba(15, 23, 42, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+        boxShadow: isDark
+          ? '0 20px 40px -12px rgba(99, 102, 241, 0.35), 0 0 0 1px rgba(129, 140, 248, 0.6)'
+          : '0 20px 40px -12px rgba(99, 102, 241, 0.2), 0 0 0 1px rgba(99, 102, 241, 0.5)',
         cursor: 'grabbing',
       }}
-      className={`rounded-2xl border transition-colors duration-200 group relative ${
+      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+      className={`rounded-2xl border transition-colors duration-200 relative p-3.5 sm:p-4 ${
         isDragging
-          ? isDark
-            ? 'bg-slate-900 border-indigo-500 shadow-2xl z-50'
-            : 'bg-white border-indigo-500 shadow-2xl z-50'
-          : isDark
-          ? 'bg-slate-950/30 border-white/5 hover:border-white/10'
-          : 'bg-slate-50/80 border-slate-200 hover:border-indigo-400/50 hover:bg-white shadow-sm'
-      } p-4`}
+          ? 'bg-popover border-primary shadow-2xl z-50'
+          : isExpanded
+            ? 'bg-popover/90 border-primary/30 shadow-md'
+            : 'bg-secondary/40 border-border hover:border-primary/30 hover:bg-secondary/60'
+      }`}
     >
       <div
         className="flex items-center justify-between gap-3 cursor-pointer select-none"
@@ -158,147 +238,179 @@ export default function ReorderableLinkCard({
         onTouchEnd={handleTouchEnd}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {/* Dedicated Drag Handle */}
+          {/* Drag Handle */}
           <div
             onPointerDown={(e) => {
               e.stopPropagation();
               dragControls.start(e);
             }}
-            className="p-1.5 text-slate-500 hover:text-indigo-500 cursor-grab active:cursor-grabbing rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors touch-none shrink-0"
+            className="p-1.5 text-muted-foreground hover:text-primary cursor-grab active:cursor-grabbing rounded-lg hover:bg-accent transition-colors touch-none shrink-0"
             title="Press and drag to reorder"
           >
-            <GripVertical size={18} />
+            <GripVertical size={17} aria-hidden="true" />
           </div>
 
-          {/* Icon Selector Button */}
+          {/* Icon Selector */}
           <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
             <button
+              type="button"
               onClick={() => {
                 const currentOpen = activeIconPickerIdx === idx ? null : idx;
                 setActiveIconPickerIdx(currentOpen);
               }}
-              className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-all shadow-md active:scale-95 ${
-                isDark
-                  ? 'bg-slate-950/60 border-white/10 hover:border-indigo-500/50 text-slate-300 hover:text-white'
-                  : 'bg-white border-slate-200 hover:border-indigo-500/50 text-slate-700 hover:text-slate-900 shadow-sm'
-              }`}
+              aria-label="Choose link icon"
+              className="w-9 h-9 rounded-xl border border-border bg-background flex items-center justify-center text-foreground hover:border-primary/50 transition-all shadow-xs active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Choose Icon"
             >
-              <IconComp size={16} />
+              <IconComp size={16} aria-hidden="true" />
             </button>
 
-            {/* Floating icon selector picker */}
-            {activeIconPickerIdx === idx && (
-              <>
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setActiveIconPickerIdx(null)}
-                />
-                <div className={`absolute left-0 mt-2 p-2 border backdrop-blur-xl rounded-2xl shadow-2xl z-20 w-72 grid grid-cols-6 gap-1.5 ${
-                  isDark ? 'bg-slate-950 border-white/10' : 'bg-white border-slate-200'
-                }`}>
-                  {Object.keys(ICON_MAP).map((iconName) => {
-                    const PickerIcon = ICON_MAP[iconName];
-                    return (
-                      <button
-                        key={iconName}
-                        onClick={() => {
-                          onUpdate({ ...link, icon: iconName });
-                          setActiveIconPickerIdx(null);
-                        }}
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all ${
-                          link.icon === iconName
-                            ? 'bg-gradient-to-tr from-indigo-500 to-purple-500 text-white shadow-md'
-                            : isDark
-                            ? 'text-slate-400 hover:text-white hover:bg-white/5'
-                            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                        }`}
-                        title={iconName}
-                      >
-                        <PickerIcon size={16} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
+            <AnimatePresence>
+              {activeIconPickerIdx === idx && (
+                <>
+                  <div
+                    className="fixed inset-0 z-10"
+                    onClick={() => setActiveIconPickerIdx(null)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className="absolute left-0 mt-2 p-2.5 border border-border bg-popover backdrop-blur-xl rounded-2xl shadow-xl z-20 w-72 grid grid-cols-6 gap-1.5"
+                  >
+                    {Object.keys(ICON_MAP).map((iconName) => {
+                      const PickerIcon = ICON_MAP[iconName];
+                      const isCurrent = link.icon === iconName;
+                      return (
+                        <button
+                          key={iconName}
+                          type="button"
+                          onClick={() => {
+                            onUpdate({ ...link, icon: iconName });
+                            setActiveIconPickerIdx(null);
+                          }}
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isCurrent
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                          }`}
+                          title={iconName}
+                        >
+                          <PickerIcon size={16} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
           </div>
 
-          {/* Title */}
-          <span className={`font-extrabold text-sm truncate ${isDark ? 'text-slate-200' : 'text-slate-900'}`}>
-            {link.title || 'Untitled Link'}
-          </span>
+          {/* Title & URL Subtitle */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <p className={`font-semibold text-sm truncate ${isActive ? 'text-foreground' : 'text-muted-foreground line-through'}`}>
+                {link.title || 'Untitled Link'}
+              </p>
+              {link.badge && link.badge !== 'none' && (
+                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wider bg-primary/15 text-primary border border-primary/25 shrink-0">
+                  {link.badge}
+                </span>
+              )}
+              {link.lockPin && (
+                <span
+                  title="PIN protected link"
+                  className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-500/15 text-amber-500 shrink-0"
+                >
+                  <Lock size={10} aria-hidden="true" />
+                </span>
+              )}
+              {isScheduledHidden && (
+                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-amber-500/15 text-amber-500 border border-amber-500/25 shrink-0">
+                  Scheduled
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {link.url || 'Tap to add URL'}
+            </p>
+          </div>
         </div>
 
-        {/* Action items on header */}
-        <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+        {/* Header Actions */}
+        <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           {/* Show/Hide Switch */}
           <button
             type="button"
+            role="switch"
+            aria-checked={isActive}
+            aria-label={isActive ? 'Hide link' : 'Show link'}
             onClick={(e) => {
               e.preventDefault();
-              onUpdate({ ...link, isActive: link.isActive !== false ? false : true });
+              onUpdate({ ...link, isActive: !isActive });
             }}
-            className={`relative w-8 h-4 rounded-full transition-colors duration-150 focus:outline-none ${
-              link.isActive !== false ? 'bg-green-500' : isDark ? 'bg-slate-800' : 'bg-slate-300'
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              isActive ? 'bg-emerald-500' : 'bg-secondary border border-border'
             }`}
-            title={link.isActive !== false ? 'Hide Link' : 'Show Link'}
+            title={isActive ? 'Hide Link' : 'Show Link'}
           >
             <span
-              className={`absolute top-0.5 left-0.5 bg-white w-3 h-3 rounded-full transition-transform duration-150 ${
-                link.isActive !== false ? 'translate-x-4' : 'translate-x-0'
+              className={`pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                isActive ? 'translate-x-4.5' : 'translate-x-0.5'
               }`}
             />
           </button>
 
-          {/* Expand indicator */}
-          <div
+          {/* Expand / Collapse Chevron */}
+          <button
+            type="button"
             onClick={handleCardClick}
-            className={`p-1 transition-colors cursor-pointer ${
-              isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
-            }`}
+            aria-expanded={isExpanded}
+            aria-label={isExpanded ? 'Collapse link details' : 'Expand link details'}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </div>
+            <ChevronDown
+              size={16}
+              aria-hidden="true"
+              className={`transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+            />
+          </button>
         </div>
       </div>
 
-      {/* Expanded Content Details */}
+      {/* Smooth Expanded Content */}
       <AnimatePresence initial={false}>
         {isExpanded && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`overflow-hidden mt-4 pt-4 border-t space-y-4 ${isDark ? 'border-white/5' : 'border-slate-200'}`}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="overflow-hidden"
           >
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                {link.embed ? (link.embedType === 'music' ? 'Music / Song Title' : 'Video Title') : 'Link Title'}
-              </label>
-              <input
-                type="text"
-                value={link.title}
-                placeholder={
-                  link.embed
-                    ? link.embedType === 'music'
-                      ? "e.g. Song Name (defaults to 'YouTube Audio Track')"
-                      : 'e.g. Video Title'
-                    : 'e.g. My Website'
-                }
-                onChange={(e) => onUpdate({ ...link, title: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-xl outline-none text-sm font-semibold transition-all ${
-                  isDark
-                    ? 'bg-slate-950/60 border-white/10 text-white placeholder:text-slate-600 focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20'
-                    : 'bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 shadow-sm'
-                }`}
-              />
-            </div>
+            <div className="mt-4 pt-4 border-t border-border space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                  {link.embed ? (link.embedType === 'music' ? 'Music / Song Title' : 'Video Title') : 'Title'}
+                </label>
+                <input
+                  type="text"
+                  value={link.title}
+                  placeholder={
+                    link.embed
+                      ? link.embedType === 'music'
+                        ? "e.g. Song Name (defaults to 'YouTube Audio Track')"
+                        : 'e.g. Video Title'
+                      : 'e.g. My Website'
+                  }
+                  onChange={(e) => onUpdate({ ...link, title: e.target.value })}
+                  className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-sm font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all"
+                />
+              </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Link URL</label>
-              <div className="relative">
+              <div>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1.5">URL</label>
                 <input
                   type="text"
                   value={link.url}
@@ -322,266 +434,350 @@ export default function ReorderableLinkCard({
                       });
                     }
                   }}
-                  className={`w-full px-4 py-2.5 border rounded-xl outline-none text-sm font-semibold transition-all ${
-                    isDark
-                      ? 'bg-slate-950/60 border-white/10 focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20'
-                      : 'bg-white border-slate-200 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500/20 shadow-sm'
-                  } ${
+                  className={`w-full px-3.5 py-2.5 bg-background border rounded-xl text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all ${
                     link.url && !/^(https?:\/\/|mailto:|tel:)/.test(link.url)
-                      ? 'text-red-400 border-red-500/30'
-                      : 'text-indigo-500'
+                      ? 'border-destructive text-destructive'
+                      : 'border-border text-primary'
                   }`}
                 />
                 {link.url && !/^(https?:\/\/|mailto:|tel:)/.test(link.url) && (
-                  <p className="text-[10px] text-red-500 mt-1.5 font-medium animate-pulse">
+                  <p className="text-[11px] text-destructive mt-1.5 font-medium">
                     URL must start with http://, https://, or mailto:
                   </p>
                 )}
               </div>
-            </div>
 
-            {/* Description (Hidden when interactive embed player is active) */}
-            {!link.embed && (
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Description (Optional)</label>
-                <textarea
-                  value={link.description || ''}
-                  placeholder="Short description..."
-                  onChange={(e) => onUpdate({ ...link, description: e.target.value })}
-                  rows={2}
-                  className={`w-full text-xs font-bold px-3.5 py-2.5 rounded-xl transition-all resize-none min-h-[3rem] border ${
-                    isDark
-                      ? 'bg-slate-950/60 text-white placeholder:text-slate-500 border-white/5 focus:border-indigo-500/40'
-                      : 'bg-white text-slate-900 placeholder:text-slate-400 border-slate-200 focus:border-indigo-500 shadow-sm'
-                  }`}
-                />
-              </div>
-            )}
-
-            {/* Media Embed Toggle for YouTube & Spotify */}
-            {isEmbeddableUrl(link.url) && (
-              <div className="space-y-2">
-                <div className={`flex items-center justify-between p-3.5 rounded-2xl border ${
-                  isDark ? 'bg-indigo-500/10 border-indigo-500/20' : 'bg-indigo-50 border-indigo-200'
-                }`}>
-                  <div>
-                    <p className={`text-xs font-bold ${isDark ? 'text-indigo-300' : 'text-indigo-700'}`}>Embed Interactive Player</p>
-                    <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                      {link.embed
-                        ? 'Player mode active — Card, icon & animations are hidden'
-                        : 'Play video/audio directly on your profile'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onUpdate({ ...link, embed: !link.embed });
-                    }}
-                    className={`relative w-9 h-5 rounded-full transition-colors duration-200 focus:outline-none ${
-                      link.embed ? 'bg-indigo-600' : isDark ? 'bg-slate-800' : 'bg-slate-300'
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 left-0.5 bg-white w-4 h-4 rounded-full transition-transform duration-200 ${
-                        link.embed ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
+              {!link.embed && (
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    Description <span className="font-normal opacity-75">(optional)</span>
+                  </label>
+                  <textarea
+                    value={link.description || ''}
+                    placeholder="Short description..."
+                    onChange={(e) => onUpdate({ ...link, description: e.target.value })}
+                    rows={2}
+                    className="w-full px-3.5 py-2.5 bg-background border border-border rounded-xl text-xs font-medium text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all resize-none min-h-12"
+                  />
                 </div>
+              )}
 
-                {/* Sub-toggle: Autoplay on page load (visible when embed is toggled ON) */}
-                {link.embed && (
-                  <div className={`flex items-center justify-between p-3 rounded-2xl border ${
-                    isDark ? 'bg-purple-500/10 border-purple-500/20' : 'bg-purple-50 border-purple-200'
-                  }`}>
-                    <div>
-                      <p className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-purple-300' : 'text-purple-700'}`}>
-                        <span>⚡</span> Autoplay on Open
-                      </p>
-                      <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                        Automatically start playing when visitor opens your profile
+              {/* Media Embed Toggle for YouTube & Spotify */}
+              {isEmbeddableUrl(link.url) && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/70 border border-border">
+                    <div className="pr-3">
+                      <p className="text-xs font-semibold text-foreground">Embed Interactive Player</p>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        {link.embed
+                          ? 'Player mode active — card & animations are hidden'
+                          : 'Play video or audio directly on your profile'}
                       </p>
                     </div>
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={Boolean(link.embed)}
                       onClick={(e) => {
                         e.preventDefault();
-                        onUpdate({ ...link, autoplay: !link.autoplay });
+                        onUpdate({ ...link, embed: !link.embed });
                       }}
-                      className={`relative w-9 h-5 rounded-full transition-colors duration-200 focus:outline-none shrink-0 ${
-                        link.autoplay ? 'bg-purple-600' : isDark ? 'bg-slate-800' : 'bg-slate-300'
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        link.embed ? 'bg-primary' : 'bg-background border border-border'
                       }`}
                     >
                       <span
-                        className={`absolute top-0.5 left-0.5 bg-white w-4 h-4 rounded-full transition-transform duration-200 ${
-                          link.autoplay ? 'translate-x-4' : 'translate-x-0'
+                        className={`pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          link.embed ? 'translate-x-4.5' : 'translate-x-0.5'
                         }`}
                       />
                     </button>
                   </div>
-                )}
 
-                {/* Sub-toggle: Player Style (Minimal Music Card vs Video Player) */}
-                {link.embed && (
-                  <div className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                    isDark ? 'bg-slate-900/90 border-white/10' : 'bg-white border-slate-200 shadow-sm'
-                  }`}>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className={`text-xs font-bold flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          <span>🎧</span> {isYouTubeUrl(link.url) ? 'YouTube Player Style' : 'Spotify Player Style'}
+                  {link.embed && (
+                    <div className="flex items-center justify-between p-3.5 rounded-xl bg-secondary/70 border border-border">
+                      <div className="pr-3">
+                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <Zap size={13} className="text-primary" aria-hidden="true" />
+                          Autoplay on Open
                         </p>
-                        <p className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                          {isYouTubeUrl(link.url)
-                            ? (link.embedType || 'video') === 'music'
-                              ? 'Minimal music card with soundwave & thumbnail (no large video box)'
-                              : 'Full 16:9 interactive YouTube video player'
-                            : link.embedType === 'music'
-                            ? 'Compact 80px minimal audio bar'
-                            : 'Standard Spotify interactive music player'}
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Start playing automatically when visitors open your profile
                         </p>
                       </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"
+                        role="switch"
+                        aria-checked={Boolean(link.autoplay)}
                         onClick={(e) => {
                           e.preventDefault();
-                          onUpdate({ ...link, embedType: 'video' });
+                          onUpdate({ ...link, autoplay: !link.autoplay });
                         }}
-                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          (link.embedType || 'video') === 'video'
-                            ? 'bg-rose-600/20 text-rose-400 border-rose-500/50 shadow-sm'
-                            : isDark
-                            ? 'bg-slate-950/50 text-slate-400 border-white/5 hover:border-white/10 hover:text-white'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          link.autoplay ? 'bg-primary' : 'bg-background border border-border'
                         }`}
                       >
-                        {isYouTubeUrl(link.url) ? (
-                          <Youtube size={15} className={(link.embedType || 'video') === 'video' ? 'text-rose-500' : ''} />
-                        ) : (
-                          <Sliders size={15} className={(link.embedType || 'video') === 'video' ? 'text-rose-500' : ''} />
-                        )}
-                        {isYouTubeUrl(link.url) ? 'Video Player' : 'Standard Player'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onUpdate({ ...link, embedType: 'music' });
-                        }}
-                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold transition-all border ${
-                          link.embedType === 'music'
-                            ? 'bg-rose-600 text-white border-rose-500 shadow-md shadow-rose-600/40'
-                            : isDark
-                            ? 'bg-slate-950/50 text-slate-400 border-white/5 hover:border-white/10 hover:text-white'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
-                        }`}
-                      >
-                        <span>🎵</span>
-                        {isYouTubeUrl(link.url) ? 'Minimal Music Card' : 'Compact Audio Bar'}
+                        <span
+                          className={`pointer-events-none block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                            link.autoplay ? 'translate-x-4.5' : 'translate-x-0.5'
+                          }`}
+                        />
                       </button>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
 
-            {/* Animation Selector (Hidden when interactive embed is active) */}
-            {!link.embed && (
-              <div>
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">
-                  Button Animation
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {(['none', 'pulse', 'wobble', 'glow'] as const).map((anim) => {
-                    const isSelected = (link.animation || 'none') === anim;
-                    return (
-                      <button
-                        key={anim}
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          onUpdate({ ...link, animation: anim });
-                        }}
-                        className={`py-1.5 px-2 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border ${
-                          isSelected
-                            ? 'bg-gradient-to-tr from-indigo-500 to-purple-500 text-white border-indigo-400 shadow-md'
-                            : isDark
-                            ? 'bg-slate-950/50 text-slate-400 border-white/5 hover:border-white/10 hover:text-white'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900'
-                        }`}
-                      >
-                        {anim}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                  {link.embed && (
+                    <div className="p-3.5 rounded-xl bg-secondary/70 border border-border space-y-2.5">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <Music size={13} className="text-primary" aria-hidden="true" />
+                          {isYouTubeUrl(link.url) ? 'YouTube Player Style' : 'Spotify Player Style'}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          {isYouTubeUrl(link.url)
+                            ? (link.embedType || 'video') === 'music'
+                              ? 'Minimal music card with soundwave & thumbnail'
+                              : 'Full 16:9 interactive YouTube video player'
+                            : link.embedType === 'music'
+                              ? 'Compact minimal audio bar'
+                              : 'Standard Spotify interactive music player'}
+                        </p>
+                      </div>
 
-            <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-white/5' : 'border-slate-200'}`}>
-              {!link.embed ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Display Mode:</span>
-                  <div className={`flex rounded-lg p-0.5 border text-[10px] ${
-                    isDark ? 'bg-slate-900 border-white/5' : 'bg-slate-100 border-slate-200'
-                  }`}>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onUpdate({ ...link, display: 'card' });
-                      }}
-                      className={`px-2 py-0.5 rounded-md font-bold transition-all ${
-                        link.display !== 'icon'
-                          ? 'bg-gradient-to-tr from-indigo-500 to-purple-500 text-white shadow-sm'
-                          : isDark
-                          ? 'text-slate-400 hover:text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Card
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onUpdate({ ...link, display: 'icon' });
-                      }}
-                      className={`px-2 py-0.5 rounded-md font-bold transition-all ${
-                        link.display === 'icon'
-                          ? 'bg-gradient-to-tr from-indigo-500 to-purple-500 text-white shadow-sm'
-                          : isDark
-                          ? 'text-slate-400 hover:text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Icon
-                    </button>
-                  </div>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-background border border-border">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onUpdate({ ...link, embedType: 'video' });
+                          }}
+                          className={`flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold transition-all ${
+                            (link.embedType || 'video') === 'video'
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {isYouTubeUrl(link.url) ? (
+                            <Youtube size={14} aria-hidden="true" />
+                          ) : (
+                            <Sliders size={14} aria-hidden="true" />
+                          )}
+                          <span>{isYouTubeUrl(link.url) ? 'Video Player' : 'Standard'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onUpdate({ ...link, embedType: 'music' });
+                          }}
+                          className={`flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold transition-all ${
+                            link.embedType === 'music'
+                              ? 'bg-primary text-primary-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <Music size={14} aria-hidden="true" />
+                          <span>{isYouTubeUrl(link.url) ? 'Music Card' : 'Compact Bar'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <span className="text-[11px] font-semibold text-emerald-500 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-                  Player Mode (Card & Icon Hidden)
-                </span>
               )}
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onDelete();
-                }}
-                className="text-red-500 hover:text-red-400 hover:bg-red-500/10 px-3 py-1.5 rounded-lg border border-red-500/10 transition-all text-[11px] font-bold flex items-center gap-1.5"
-              >
-                <Trash2 size={13} />
-                Delete Link
-              </button>
+              {/* Highlight Badge Selector */}
+              {!link.embed && (
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-1.5">
+                    <Tag size={12} aria-hidden="true" />
+                    Highlight Badge
+                  </label>
+                  <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-secondary border border-border">
+                    {(['none', 'new', 'featured', 'limited'] as const).map((b) => {
+                      const isSelected = (link.badge || 'none') === b;
+                      return (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onUpdate({ ...link, badge: b });
+                          }}
+                          className={`h-8 px-2 rounded-lg text-xs font-semibold capitalize transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isSelected
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {b}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Schedule Visibility */}
+              <div className="p-3.5 rounded-xl bg-secondary/50 border border-border space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Calendar size={13} className="text-primary" aria-hidden="true" />
+                    Schedule Visibility
+                  </span>
+                  {hasSchedule && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onUpdate({ ...link, scheduleStart: '', scheduleEnd: '' });
+                      }}
+                      className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Start</label>
+                    <DateTimePicker
+                      label="Schedule start"
+                      value={link.scheduleStart || ''}
+                      onChange={(val) => onUpdate({ ...link, scheduleStart: val })}
+                      placeholder="Start date & time"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">End</label>
+                    <DateTimePicker
+                      label="Schedule end"
+                      value={link.scheduleEnd || ''}
+                      onChange={(val) => onUpdate({ ...link, scheduleEnd: val })}
+                      placeholder="End date & time"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* PIN Lock Protection */}
+              {!link.embed && (
+                <div className="p-3.5 rounded-xl bg-secondary/50 border border-border space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Lock size={13} className="text-amber-500" aria-hidden="true" />
+                      PIN Lock Protection
+                    </span>
+                    {link.lockPin && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdate({ ...link, lockPin: '' })}
+                        className="text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                      >
+                        Remove PIN
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={link.lockPin || ''}
+                    onChange={(e) => onUpdate({ ...link, lockPin: e.target.value.trim() })}
+                    placeholder="Optional PIN (e.g. 1234) — visitors must enter to unlock"
+                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+              )}
+
+              {/* Animation Selector */}
+              {!link.embed && (
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    Button Animation
+                  </label>
+                  <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-secondary border border-border">
+                    {(['none', 'pulse', 'wobble', 'glow'] as const).map((anim) => {
+                      const isSelected = (link.animation || 'none') === anim;
+                      return (
+                        <button
+                          key={anim}
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onUpdate({ ...link, animation: anim });
+                          }}
+                          className={`h-8 px-2 rounded-lg text-xs font-semibold capitalize transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            isSelected
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {anim}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Footer: Display Mode & Delete */}
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-border">
+                {!link.embed ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-muted-foreground">Display:</span>
+                    <div className="flex rounded-lg p-0.5 bg-secondary border border-border">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onUpdate({ ...link, display: 'card' });
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                          link.display !== 'icon'
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Card
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onUpdate({ ...link, display: 'icon' });
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                          link.display === 'icon'
+                            ? 'bg-background text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Icon
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="text-xs font-medium text-emerald-500 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
+                    Player Mode Active
+                  </span>
+                )}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onDelete();
+                  }}
+                  className="text-destructive hover:text-destructive hover:bg-destructive/10 h-8 px-2.5 text-xs"
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Delete</span>
+                </Button>
+              </div>
             </div>
           </motion.div>
         )}
