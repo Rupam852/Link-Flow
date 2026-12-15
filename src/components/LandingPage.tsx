@@ -374,8 +374,8 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
             onSubmit={handleClaim}
             className="max-w-xl mx-auto pt-2"
           >
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-2xl bg-popover border border-border shadow-lg">
-              <div className="flex items-center flex-1 min-w-0 px-3 h-11 rounded-xl bg-secondary/50">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 p-2 rounded-2xl bg-popover border border-border shadow-lg">
+              <div className="flex items-center w-full sm:flex-1 min-w-0 px-3.5 h-12 min-h-12 rounded-xl bg-secondary/50">
                 <span className="text-xs sm:text-sm font-semibold text-muted-foreground shrink-0 select-none">
                   linkflow.app/
                 </span>
