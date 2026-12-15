@@ -225,32 +225,61 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
         <div className="absolute top-1/3 -right-32 w-[30rem] h-[30rem] rounded-full bg-purple-500/10 blur-[120px]" />
       </div>
 
-      {/* Sticky Glassmorphic Header */}
-      <header className="sticky top-0 z-40 border-b border-border/80 bg-background/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <a href="#" className="flex items-center gap-2.5 shrink-0">
+      {/* Floating Modern Glassmorphic Navbar */}
+      <header className="sticky top-3 z-40 px-3 sm:px-6">
+        <div className="max-w-5xl mx-auto h-14 px-3 sm:px-4 rounded-2xl border border-border/80 bg-background/75 backdrop-blur-2xl shadow-lg shadow-black/[0.04] dark:shadow-black/30 flex items-center justify-between gap-3">
+          <a href="#" className="flex items-center gap-2.5 shrink-0 pl-1">
             <img
               src="/favicon.png"
               alt="LinkFlow Logo"
-              className="w-9 h-9 rounded-xl border border-border object-cover shadow-xs"
+              className="w-8 h-8 rounded-xl border border-border object-cover shadow-xs"
             />
-            <span className="font-extrabold text-lg sm:text-xl tracking-tight text-foreground">
+            <span className="font-extrabold text-base sm:text-lg tracking-tight text-foreground">
               LinkFlow
             </span>
           </a>
 
-          <nav aria-label="Landing navigation" className="hidden md:flex items-center gap-6 text-xs font-semibold text-muted-foreground">
-            <a href="#features" className="hover:text-foreground transition-colors">Features</a>
-            <a href="#themes" className="hover:text-foreground transition-colors">Themes</a>
-            <a href="#faq" className="hover:text-foreground transition-colors">FAQ</a>
+          <nav
+            aria-label="Landing navigation"
+            className="hidden md:flex items-center gap-1 p-1 rounded-full bg-secondary/60 border border-border/60 text-xs font-semibold text-muted-foreground"
+          >
+            <a
+              href="#features"
+              className="px-3.5 py-1.5 rounded-full hover:bg-background hover:text-foreground hover:shadow-xs transition-all"
+            >
+              Features
+            </a>
+            <a
+              href="#themes"
+              className="px-3.5 py-1.5 rounded-full hover:bg-background hover:text-foreground hover:shadow-xs transition-all"
+            >
+              Themes
+            </a>
+            <a
+              href="#faq"
+              className="px-3.5 py-1.5 rounded-full hover:bg-background hover:text-foreground hover:shadow-xs transition-all"
+            >
+              FAQ
+            </a>
           </nav>
 
-          <div className="flex items-center gap-2">
-            <ThemeToggleButton className="h-9" />
-            <Button type="button" variant="ghost" size="sm" onClick={onLogin} className="hidden sm:inline-flex h-9 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <ThemeToggleButton className="h-9 rounded-full" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onLogin}
+              className="hidden sm:inline-flex h-9 px-3.5 rounded-full text-xs"
+            >
               Sign In
             </Button>
-            <Button type="button" size="sm" onClick={onLogin} className="h-9 px-4 rounded-xl text-xs font-semibold">
+            <Button
+              type="button"
+              size="sm"
+              onClick={onLogin}
+              className="h-9 px-4 rounded-full text-xs font-semibold shadow-sm"
+            >
               <span>Get Started</span>
               <ArrowRight size={14} aria-hidden="true" />
             </Button>
