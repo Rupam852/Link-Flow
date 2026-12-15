@@ -139,6 +139,7 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
   const [activeThemeIdx, setActiveThemeIdx] = useState(0);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [showDemoModal, setShowDemoModal] = useState(false);
+  const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
   const [demoSlideIdx, setDemoSlideIdx] = useState(0);
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const [miniCardFlipped, setMiniCardFlipped] = useState(false);
@@ -703,10 +704,26 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
             <span className="font-extrabold text-lg tracking-tight text-foreground">LinkFlow</span>
           </div>
 
-          <div className="flex flex-col items-center md:items-start gap-1 text-center md:text-left">
-            <p className="text-xs text-muted-foreground">
-              &copy; {new Date().getFullYear()} LinkFlow. All rights reserved.
-            </p>
+          <div className="flex flex-col items-center md:items-start gap-1.5 text-center md:text-left">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-xs font-medium text-muted-foreground">
+              <span>&copy; {new Date().getFullYear()} LinkFlow. All rights reserved.</span>
+              <span className="opacity-40">•</span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('terms')}
+                className="hover:text-foreground transition-colors underline-offset-4 hover:underline"
+              >
+                Terms &amp; Conditions
+              </button>
+              <span className="opacity-40">•</span>
+              <button
+                type="button"
+                onClick={() => setLegalModal('privacy')}
+                className="hover:text-foreground transition-colors underline-offset-4 hover:underline"
+              >
+                Privacy Policy
+              </button>
+            </div>
             <p className="text-xs font-medium text-muted-foreground">
               Support:{' '}
               <a
@@ -843,6 +860,76 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
                         </div>
                       );
                     })()}
+                  </DialogContent>
+                </motion.div>
+              </div>
+            </DialogPortal>
+          )}
+        </AnimatePresence>
+      </Dialog>
+
+      {/* Legal Modal: Terms & Conditions / Privacy Policy */}
+      <Dialog open={Boolean(legalModal)} onOpenChange={(open) => { if (!open) setLegalModal(null); }}>
+        <AnimatePresence>
+          {legalModal && (
+            <DialogPortal forceMount>
+              <DialogOverlay asChild forceMount>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.18 }}
+                />
+              </DialogOverlay>
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                  className="w-full max-w-lg pointer-events-auto"
+                >
+                  <DialogContent className="max-w-lg max-h-[85dvh] overflow-y-auto p-6 space-y-4 text-left">
+                    <DialogHeader className="pr-8">
+                      <DialogTitle className="text-base font-bold text-foreground">
+                        {legalModal === 'terms' ? 'Terms & Conditions' : 'Privacy Policy'}
+                      </DialogTitle>
+                      <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                        Last updated: {new Date().getFullYear()} • LinkFlow
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    {legalModal === 'terms' ? (
+                      <div className="space-y-3 text-xs text-muted-foreground leading-relaxed">
+                        <p>
+                          <strong className="text-foreground">1. Acceptance of Terms:</strong> By creating or using a LinkFlow page, you agree to use the service responsibly and comply with applicable laws.
+                        </p>
+                        <p>
+                          <strong className="text-foreground">2. User Content &amp; Links:</strong> You are solely responsible for the links, media embeds, Flow Card details, and descriptions you publish on your profile. Phishing, malware, or illegal content is strictly prohibited.
+                        </p>
+                        <p>
+                          <strong className="text-foreground">3. Availability &amp; Accounts:</strong> We reserve the right to suspend accounts that abuse rate limits or violate these terms. You may delete your account anytime from Settings.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 text-xs text-muted-foreground leading-relaxed">
+                        <p>
+                          <strong className="text-foreground">1. Information We Collect:</strong> When you sign in with Google, we store your display name, email, avatar, and the links/settings you configure for your public LinkFlow profile.
+                        </p>
+                        <p>
+                          <strong className="text-foreground">2. Public vs Private Data:</strong> Your public bio, links, and Flow Card (when enabled) are visible to visitors. Private data such as your login email, subscriber emails, and collab inquiries are never exposed on public endpoints.
+                        </p>
+                        <p>
+                          <strong className="text-foreground">3. Analytics &amp; Deletion:</strong> We count aggregate profile views, traffic sources, and link clicks. You can reset analytics or permanently delete your account and all data anytime in Settings.
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="pt-2 flex justify-end">
+                      <Button type="button" size="sm" onClick={() => setLegalModal(null)}>
+                        Close
+                      </Button>
+                    </div>
                   </DialogContent>
                 </motion.div>
               </div>
