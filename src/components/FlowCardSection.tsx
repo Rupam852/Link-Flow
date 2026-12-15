@@ -355,6 +355,7 @@ export default function FlowCardSection({
 }: FlowCardSectionProps) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [patternMenuOpen, setPatternMenuOpen] = useState(false);
+  const [socialMenuOpen, setSocialMenuOpen] = useState(false);
   const [qrCanvasEl, setQrCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -810,20 +811,61 @@ export default function FlowCardSection({
             Social Handle <span className="font-normal opacity-75">(paste link to auto-detect)</span>
           </label>
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Social platform"
-              value={card.socialPlatform || 'other'}
-              onChange={(e) =>
-                onChange({ ...card, socialPlatform: e.target.value as SocialPlatform })
-              }
-              className="h-10 px-2.5 rounded-xl bg-background border border-border text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
-            >
-              {SOCIAL_PLATFORMS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
+            {(() => {
+              const activePlatform =
+                SOCIAL_PLATFORMS.find((p) => p.id === (card.socialPlatform || 'other')) ||
+                SOCIAL_PLATFORMS[SOCIAL_PLATFORMS.length - 1];
+              return (
+                <Popover open={socialMenuOpen} onOpenChange={setSocialMenuOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Select social platform"
+                      aria-expanded={socialMenuOpen}
+                      className="h-10 px-3 rounded-xl bg-background border border-border flex items-center gap-2 text-xs font-semibold text-foreground hover:border-primary/40 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+                    >
+                      <span className="text-primary">{renderSocialPlatformIcon(activePlatform.id, 14)}</span>
+                      <span className="hidden sm:inline">{activePlatform.label}</span>
+                      <ChevronDown
+                        size={14}
+                        className={`text-muted-foreground transition-transform duration-200 ${
+                          socialMenuOpen ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-48 p-1.5 space-y-0.5">
+                    {SOCIAL_PLATFORMS.map((p) => {
+                      const selected = activePlatform.id === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            onChange({ ...card, socialPlatform: p.id });
+                            setSocialMenuOpen(false);
+                          }}
+                          className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                            selected
+                              ? 'bg-primary/10 text-primary'
+                              : 'text-foreground hover:bg-accent'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className={selected ? 'text-primary' : 'text-muted-foreground'}>
+                              {renderSocialPlatformIcon(p.id, 14)}
+                            </span>
+                            <span className="truncate">{p.label}</span>
+                          </span>
+                          {selected && <Check size={14} className="text-primary shrink-0" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </PopoverContent>
+                </Popover>
+              );
+            })()}
             <input
               type="text"
               value={card.socialHandle || ''}
