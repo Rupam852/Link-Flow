@@ -95,6 +95,11 @@ const BACK_PATTERNS = [
   { id: 'dots', name: 'Dot Matrix' },
   { id: 'waves', name: 'Concentric Arcs' },
   { id: 'circuit', name: 'Minimal Stripes' },
+  { id: 'crosshatch', name: 'Carbon Crosshatch' },
+  { id: 'titanium', name: 'Brushed Titanium' },
+  { id: 'hexagon', name: 'Hexagon Mesh' },
+  { id: 'guilloche', name: 'Guilloché Waves' },
+  { id: 'diamonds', name: 'Isometric Diamonds' },
 ] as const;
 
 function getPatternCss(patternId: string, color: string): React.CSSProperties {
@@ -116,6 +121,36 @@ function getPatternCss(patternId: string, color: string): React.CSSProperties {
     case 'circuit':
       return {
         backgroundImage: `repeating-linear-gradient(90deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 28px), repeating-linear-gradient(0deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 56px)`,
+      };
+    case 'crosshatch':
+      return {
+        backgroundImage: `repeating-linear-gradient(45deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 9px), repeating-linear-gradient(-45deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 9px)`,
+      };
+    case 'titanium':
+      return {
+        backgroundImage: `repeating-linear-gradient(0deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 3px), linear-gradient(125deg, transparent 25%, ${color} 48%, transparent 72%)`,
+      };
+    case 'hexagon': {
+      const svg = encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="49" viewBox="0 0 28 49"><path d="M14 0l14 8.08v16.17L14 32.33 0 24.25V8.08L14 0zm0 16.17l14 8.08v16.17L14 48.5 0 40.42V24.25l14-8.08z" fill="none" stroke="${color}" stroke-width="1"/></svg>`
+      );
+      return {
+        backgroundImage: `url("data:image/svg+xml,${svg}")`,
+        backgroundSize: '28px 49px',
+      };
+    }
+    case 'guilloche': {
+      const svg = encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30" viewBox="0 0 60 30"><path d="M0 15 Q 15 0, 30 15 T 60 15 M0 15 Q 15 30, 30 15 T 60 15" fill="none" stroke="${color}" stroke-width="1"/></svg>`
+      );
+      return {
+        backgroundImage: `url("data:image/svg+xml,${svg}")`,
+        backgroundSize: '60px 30px',
+      };
+    }
+    case 'diamonds':
+      return {
+        backgroundImage: `repeating-linear-gradient(60deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 18px), repeating-linear-gradient(-60deg, ${color} 0px, ${color} 1px, transparent 1px, transparent 18px)`,
       };
     case 'geometric':
     default:
@@ -314,6 +349,78 @@ export default function FlowCardSection({
           ctx.lineTo(W, y);
           ctx.stroke();
         }
+      } else if (card.backPattern === 'crosshatch') {
+        for (let x = -H; x < W + H; x += 20) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + H, H);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x + H, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
+      } else if (card.backPattern === 'titanium') {
+        for (let y = 0; y < H; y += 6) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y);
+          ctx.stroke();
+        }
+        const sheen = ctx.createLinearGradient(0, 0, W, H);
+        sheen.addColorStop(0.25, 'transparent');
+        sheen.addColorStop(0.5, activeTheme.patternColor);
+        sheen.addColorStop(0.75, 'transparent');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, W, H);
+      } else if (card.backPattern === 'hexagon') {
+        const size = 34;
+        const hexH = Math.sqrt(3) * size;
+        for (let row = -1; row * (hexH / 2) < H + hexH; row++) {
+          for (let col = -1; col * size * 1.5 < W + size * 2; col++) {
+            const cx = col * size * 1.5;
+            const cy = row * (hexH / 2) + (col % 2 === 0 ? 0 : hexH / 4);
+            ctx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const angle = (Math.PI / 3) * k;
+              const px = cx + size * 0.5 * Math.cos(angle);
+              const py = cy + size * 0.5 * Math.sin(angle);
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+      } else if (card.backPattern === 'guilloche') {
+        for (let y = 20; y < H; y += 36) {
+          ctx.beginPath();
+          for (let x = 0; x <= W; x += 12) {
+            const wy = y + Math.sin((x / W) * Math.PI * 10) * 14;
+            if (x === 0) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+          ctx.beginPath();
+          for (let x = 0; x <= W; x += 12) {
+            const wy = y - Math.sin((x / W) * Math.PI * 10) * 14;
+            if (x === 0) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+        }
+      } else if (card.backPattern === 'diamonds') {
+        const dx = Math.tan(Math.PI / 6) * H;
+        for (let x = -dx; x < W + dx; x += 36) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + dx, H);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x + dx, 0);
+          ctx.lineTo(x, H);
+          ctx.stroke();
+        }
       } else {
         // geometric
         for (let x = 0; x < W; x += 48) {
@@ -329,6 +436,17 @@ export default function FlowCardSection({
           ctx.stroke();
         }
       }
+
+      // Luxury double-border hairline frame
+      ctx.strokeStyle = activeTheme.patternColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(36, 36, W - 72, H - 72, 24);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(48, 48, W - 96, H - 96, 18);
+      ctx.stroke();
       ctx.restore();
 
       // Clean center emblem on back
@@ -644,7 +762,7 @@ export default function FlowCardSection({
               </div>
             </div>
 
-            {/* BACK SIDE: Pre-defined Structured Pattern */}
+            {/* BACK SIDE: Pre-defined Luxury Pattern + Double-Hairline Frame */}
             <div
               style={{
                 backfaceVisibility: 'hidden',
@@ -658,7 +776,16 @@ export default function FlowCardSection({
                 className="absolute inset-0 pointer-events-none"
                 style={getPatternCss(card.backPattern || 'geometric', activeTheme.patternColor)}
               />
-              <div className="relative z-10 text-center px-4">
+              {/* Luxury Double-Hairline Frame */}
+              <div
+                className="absolute inset-3 rounded-xl border pointer-events-none"
+                style={{ borderColor: activeTheme.patternColor }}
+              />
+              <div
+                className="absolute inset-4 rounded-lg border pointer-events-none opacity-75"
+                style={{ borderColor: activeTheme.patternColor }}
+              />
+              <div className="relative z-10 text-center px-6">
                 <p className="text-base sm:text-lg font-bold tracking-tight">{resolvedName}</p>
                 <p className="text-xs font-medium mt-0.5" style={{ color: activeTheme.muted }}>
                   @{username || 'linkflow'}
