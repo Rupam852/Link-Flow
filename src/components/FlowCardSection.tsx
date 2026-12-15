@@ -12,9 +12,15 @@ import {
   MapPin,
   AtSign,
   QrCode,
+  Github,
+  Linkedin,
+  Facebook,
+  Instagram,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Button } from './ui/button';
+
+export type SocialPlatform = 'github' | 'linkedin' | 'facebook' | 'instagram' | 'x' | 'other';
 
 export interface FlowCardData {
   fullName?: string;
@@ -22,6 +28,7 @@ export interface FlowCardData {
   company?: string;
   location?: string;
   tagline?: string;
+  socialPlatform?: SocialPlatform;
   socialHandle?: string;
   phone?: string;
   email?: string;
@@ -29,6 +36,92 @@ export interface FlowCardData {
   qrMode?: 'link' | 'vcard';
   cardTheme?: string;
   backPattern?: string;
+}
+
+const SOCIAL_PLATFORMS: Array<{ id: SocialPlatform; label: string }> = [
+  { id: 'github', label: 'GitHub' },
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'x', label: 'X (Twitter)' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'other', label: 'Others' },
+];
+
+const XLogoIcon = ({ size = 11, className = '' }: { size?: number; className?: string }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" className={className} aria-hidden="true">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+
+function renderSocialPlatformIcon(platform?: SocialPlatform, size: number = 11) {
+  switch (platform) {
+    case 'github':
+      return <Github size={size} className="shrink-0" aria-hidden="true" />;
+    case 'linkedin':
+      return <Linkedin size={size} className="shrink-0" aria-hidden="true" />;
+    case 'facebook':
+      return <Facebook size={size} className="shrink-0" aria-hidden="true" />;
+    case 'instagram':
+      return <Instagram size={size} className="shrink-0" aria-hidden="true" />;
+    case 'x':
+      return <XLogoIcon size={size} className="shrink-0" />;
+    case 'other':
+    default:
+      return <AtSign size={size} className="shrink-0" aria-hidden="true" />;
+  }
+}
+
+// Auto-detect social platform & extract clean @username from pasted profile/share URLs
+function parseSocialInput(raw: string): { platform?: SocialPlatform; handle: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { handle: '' };
+
+  const looksLikeUrl =
+    /^https?:\/\//i.test(trimmed) ||
+    /^(www\.)?(github\.com|linkedin\.com|facebook\.com|fb\.com|instagram\.com|x\.com|twitter\.com)\//i.test(trimmed);
+
+  if (!looksLikeUrl) {
+    return { handle: raw };
+  }
+
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const url = new URL(normalized);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const segments = url.pathname.split('/').filter(Boolean);
+
+    let platform: SocialPlatform = 'other';
+    let username = '';
+
+    if (host.includes('github.com')) {
+      platform = 'github';
+      username = segments[0] || '';
+    } else if (host.includes('linkedin.com')) {
+      platform = 'linkedin';
+      if (segments[0] === 'in' || segments[0] === 'company') {
+        username = segments[1] || '';
+      } else {
+        username = segments[0] || '';
+      }
+    } else if (host.includes('instagram.com')) {
+      platform = 'instagram';
+      username = segments[0] || '';
+    } else if (host.includes('facebook.com') || host.includes('fb.com')) {
+      platform = 'facebook';
+      username = segments[0] === 'profile.php' ? url.searchParams.get('id') || 'profile' : segments[0] || '';
+    } else if (host === 'x.com' || host.includes('twitter.com')) {
+      platform = 'x';
+      username = segments[0] || '';
+    }
+
+    const cleanHandle = username.replace(/^@+/, '');
+    return {
+      platform,
+      handle: cleanHandle ? `@${cleanHandle}` : trimmed,
+    };
+  } catch {
+    return { handle: raw };
+  }
 }
 
 interface FlowCardSectionProps {
@@ -267,6 +360,7 @@ export default function FlowCardSection({
     company: flowCard?.company ?? '',
     location: flowCard?.location ?? '',
     tagline: flowCard?.tagline ?? '',
+    socialPlatform: flowCard?.socialPlatform || 'other',
     socialHandle: flowCard?.socialHandle ?? '',
     phone: flowCard?.phone ?? '',
     email: flowCard?.email ?? '',
@@ -535,10 +629,23 @@ export default function FlowCardSection({
     const boxY = H - padY - boxSize;
 
     // Bottom-left Contact Details (with safe maxWidth so it never touches QR)
+    const platformLabelMap: Record<SocialPlatform, string> = {
+      github: 'GitHub',
+      linkedin: 'LinkedIn',
+      instagram: 'IG',
+      x: 'X',
+      facebook: 'FB',
+      other: 'Social',
+    };
     const details: string[] = [];
     if (card.phone?.trim()) details.push(card.phone.trim());
     if (card.email?.trim()) details.push(card.email.trim());
-    if (card.socialHandle?.trim()) details.push(card.socialHandle.trim());
+    if (card.socialHandle?.trim()) {
+      const pLabel = card.socialPlatform && card.socialPlatform !== 'other'
+        ? `${platformLabelMap[card.socialPlatform]}: `
+        : '';
+      details.push(`${pLabel}${card.socialHandle.trim()}`);
+    }
     details.push(resolvedWebsite);
 
     const maxDetailWidth = boxX - padX - 36;
@@ -695,14 +802,39 @@ export default function FlowCardSection({
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-muted-foreground mb-1">Social Handle</label>
-          <input
-            type="text"
-            value={card.socialHandle || ''}
-            onChange={(e) => updateField('socialHandle', e.target.value)}
-            placeholder="@rupam.dev"
-            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">
+            Social Handle <span className="font-normal opacity-75">(paste link to auto-detect)</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Social platform"
+              value={card.socialPlatform || 'other'}
+              onChange={(e) =>
+                onChange({ ...card, socialPlatform: e.target.value as SocialPlatform })
+              }
+              className="h-10 px-2.5 rounded-xl bg-background border border-border text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              {SOCIAL_PLATFORMS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={card.socialHandle || ''}
+              onChange={(e) => {
+                const parsed = parseSocialInput(e.target.value);
+                onChange({
+                  ...card,
+                  socialHandle: parsed.handle,
+                  socialPlatform: parsed.platform || card.socialPlatform || 'other',
+                });
+              }}
+              placeholder="@username or paste profile URL"
+              className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
+            />
+          </div>
         </div>
         <div className="sm:col-span-2">
           <label className="block text-xs font-semibold text-muted-foreground mb-1">Short Tagline</label>
@@ -875,7 +1007,7 @@ export default function FlowCardSection({
                   )}
                   {card.socialHandle?.trim() && (
                     <p className="flex items-center gap-1.5 truncate">
-                      <AtSign size={11} className="shrink-0" aria-hidden="true" />
+                      {renderSocialPlatformIcon(card.socialPlatform, 11)}
                       <span className="truncate">{card.socialHandle.trim()}</span>
                     </p>
                   )}

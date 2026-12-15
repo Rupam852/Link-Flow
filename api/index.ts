@@ -205,6 +205,7 @@ const profileSchema = new mongoose.Schema({
     company: { type: String, default: '' },
     location: { type: String, default: '' },
     tagline: { type: String, default: '' },
+    socialPlatform: { type: String, default: 'other' },
     socialHandle: { type: String, default: '' },
     phone: { type: String, default: '' },
     email: { type: String, default: '' },
