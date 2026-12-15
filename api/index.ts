@@ -6,8 +6,17 @@ import path from "path";
 import crypto from "crypto";
 
 import rateLimit from "express-rate-limit";
+import { Redis } from "@upstash/redis";
 
 dotenv.config();
+
+const redis =
+  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+    ? new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN,
+      })
+    : null;
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -236,8 +245,19 @@ app.get("/api/profiles/uid/:uid", async (req, res) => {
   }
 });
 
-// In-memory caching for ultrafast public profile responses (sub-5ms)
+// In-memory + Upstash Redis caching for ultrafast public profile responses
 const profileMemoryCache = new Map<string, { data: any; expiry: number }>();
+
+async function invalidateProfileCache(username?: string) {
+  profileMemoryCache.clear();
+  if (redis && username) {
+    try {
+      await redis.del(`profile:${username.toLowerCase()}`);
+    } catch (err) {
+      console.warn("Redis cache invalidation warning:", err);
+    }
+  }
+}
 
 app.get("/api/profiles/:username", async (req, res) => {
   try {
@@ -246,12 +266,26 @@ app.get("/api/profiles/:username", async (req, res) => {
     const isPoll = req.query.poll === 'true';
     const now = Date.now();
 
-    // Serve from ultrafast memory cache for instant public loading
+    // 1. Check L1 in-memory cache
     if (!isPoll) {
       const cached = profileMemoryCache.get(username);
       if (cached && cached.expiry > now) {
         res.setHeader('Cache-Control', 'public, max-age=2, s-maxage=10, stale-while-revalidate=600');
         return res.json(cached.data);
+      }
+
+      // 2. Check L2 Upstash Redis cache
+      if (redis) {
+        try {
+          const redisCached = await redis.get(`profile:${username}`);
+          if (redisCached) {
+            profileMemoryCache.set(username, { data: redisCached, expiry: now + 30000 });
+            res.setHeader('Cache-Control', 'public, max-age=2, s-maxage=10, stale-while-revalidate=600');
+            return res.json(redisCached);
+          }
+        } catch (err) {
+          console.warn("Redis GET fallback to MongoDB:", err);
+        }
       }
     }
 
@@ -261,7 +295,12 @@ app.get("/api/profiles/:username", async (req, res) => {
       .lean();
     if (profile) {
       if (!isPoll) {
-        profileMemoryCache.set(username, { data: profile, expiry: now + 30000 }); // 30s cache
+        profileMemoryCache.set(username, { data: profile, expiry: now + 30000 }); // 30s L1 cache
+        if (redis) {
+          redis.set(`profile:${username}`, profile, { ex: 120 }).catch((err) => {
+            console.warn("Redis SET warning:", err);
+          });
+        }
       }
       if (isPoll) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
@@ -496,7 +535,7 @@ app.put("/api/profiles/uid/:uid", async (req, res) => {
       updateData,
       { new: true, upsert: true, runValidators: true }
     );
-    profileMemoryCache.clear();
+    await invalidateProfileCache(profile?.username || updateData?.username);
     res.json(profile);
   } catch (err: any) {
     if (err.code === 11000) {
@@ -519,9 +558,9 @@ app.delete("/api/profiles/uid/:uid", async (req, res) => {
       });
     }
 
-    const result = await Profile.deleteOne({ uid: req.params.uid });
-    profileMemoryCache.clear();
-    if (result.deletedCount > 0) {
+    const deletedProfile = await Profile.findOneAndDelete({ uid: req.params.uid }).lean();
+    await invalidateProfileCache(deletedProfile?.username);
+    if (deletedProfile) {
       res.json({ success: true, message: "Profile permanently deleted" });
     } else {
       res.status(404).json({ error: "Profile not found" });
