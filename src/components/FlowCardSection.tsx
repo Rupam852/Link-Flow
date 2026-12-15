@@ -947,6 +947,11 @@ export default function FlowCardSection({
             <span>Download PDF (Front &amp; Back)</span>
           </Button>
         </div>
+
+        <p className="text-[11px] text-muted-foreground text-center leading-relaxed px-2">
+          <span className="font-semibold text-foreground">Print Tip:</span> Ask your print shop for standard{' '}
+          <span className="font-semibold text-foreground">CR80 ATM Card Size (85.6mm × 54mm)</span> — PDF works best for double-sided PVC/NFC printing.
+        </p>
       </div>
     </section>
   );
