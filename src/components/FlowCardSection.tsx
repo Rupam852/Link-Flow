@@ -9,6 +9,9 @@ import {
   Mail,
   Globe,
   Sparkles,
+  MapPin,
+  AtSign,
+  QrCode,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Button } from './ui/button';
@@ -17,9 +20,13 @@ export interface FlowCardData {
   fullName?: string;
   role?: string;
   company?: string;
+  location?: string;
+  tagline?: string;
+  socialHandle?: string;
   phone?: string;
   email?: string;
   website?: string;
+  qrMode?: 'link' | 'vcard';
   cardTheme?: string;
   backPattern?: string;
 }
@@ -258,9 +265,13 @@ export default function FlowCardSection({
     fullName: flowCard?.fullName ?? '',
     role: flowCard?.role ?? '',
     company: flowCard?.company ?? '',
+    location: flowCard?.location ?? '',
+    tagline: flowCard?.tagline ?? '',
+    socialHandle: flowCard?.socialHandle ?? '',
     phone: flowCard?.phone ?? '',
     email: flowCard?.email ?? '',
     website: flowCard?.website ?? '',
+    qrMode: flowCard?.qrMode === 'vcard' ? 'vcard' : 'link',
     cardTheme: flowCard?.cardTheme || 'obsidian',
     backPattern: flowCard?.backPattern || 'geometric',
   };
@@ -269,11 +280,28 @@ export default function FlowCardSection({
   const resolvedName = card.fullName?.trim() || displayName || username || 'Your Name';
   const resolvedWebsite =
     card.website?.trim() || `link-flow-program.vercel.app/${username || 'username'}`;
-  const qrTargetUrl = card.website?.trim()
+  const linkQrUrl = card.website?.trim()
     ? /^https?:\/\//i.test(card.website.trim())
       ? card.website.trim()
       : `https://${card.website.trim()}`
     : `${typeof window !== 'undefined' ? window.location.origin : 'https://link-flow-program.vercel.app'}/${username || ''}?src=qr`;
+
+  const vcardPayload = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `FN:${resolvedName}`,
+    card.company?.trim() ? `ORG:${card.company.trim()}` : '',
+    card.role?.trim() ? `TITLE:${card.role.trim()}` : '',
+    card.phone?.trim() ? `TEL;TYPE=CELL:${card.phone.trim()}` : '',
+    card.email?.trim() ? `EMAIL:${card.email.trim()}` : '',
+    `URL:${linkQrUrl}`,
+    card.location?.trim() ? `ADR:;;${card.location.trim()};;;;` : '',
+    'END:VCARD',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const qrTargetUrl = card.qrMode === 'vcard' ? vcardPayload : linkQrUrl;
 
   useEffect(() => {
     if (!qrCanvasEl) return;
@@ -465,21 +493,38 @@ export default function FlowCardSection({
 
     // FRONT SIDE: Only user details + QR scanner
     const padX = 72;
-    const padY = 68;
+    const padY = 64;
+
+    // Location (top-right, subtle)
+    if (card.location?.trim()) {
+      ctx.fillStyle = activeTheme.muted;
+      ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(card.location.trim(), W - padX, padY + 8, 340);
+    }
 
     // Name
+    const nameMaxW = card.location?.trim() ? W - padX * 2 - 360 : W - padX * 2;
     ctx.fillStyle = activeTheme.text;
-    ctx.font = 'bold 50px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 48px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(resolvedName, padX, padY, W - padX * 2);
+    ctx.fillText(resolvedName, padX, padY, nameMaxW);
 
     // Role / Company
     const subtitle = [card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ');
     if (subtitle) {
       ctx.fillStyle = activeTheme.accent;
-      ctx.font = '600 26px system-ui, -apple-system, sans-serif';
-      ctx.fillText(subtitle, padX, padY + 66, W - padX * 2);
+      ctx.font = '600 25px system-ui, -apple-system, sans-serif';
+      ctx.fillText(subtitle, padX, padY + 62, W - padX * 2);
+    }
+
+    // Short Tagline
+    if (card.tagline?.trim()) {
+      ctx.fillStyle = activeTheme.muted;
+      ctx.font = 'italic 21px system-ui, -apple-system, sans-serif';
+      ctx.fillText(card.tagline.trim(), padX, padY + (subtitle ? 100 : 64), W - padX * 2);
     }
 
     // Bottom-right QR Scanner Box (compact & proportional)
@@ -493,12 +538,13 @@ export default function FlowCardSection({
     const details: string[] = [];
     if (card.phone?.trim()) details.push(card.phone.trim());
     if (card.email?.trim()) details.push(card.email.trim());
+    if (card.socialHandle?.trim()) details.push(card.socialHandle.trim());
     details.push(resolvedWebsite);
 
     const maxDetailWidth = boxX - padX - 36;
     ctx.fillStyle = activeTheme.muted;
-    ctx.font = '500 23px system-ui, -apple-system, sans-serif';
-    const lineHeight = 38;
+    ctx.font = '500 22px system-ui, -apple-system, sans-serif';
+    const lineHeight = 35;
     const startY = H - padY - details.length * lineHeight + 6;
     details.forEach((line, idx) => {
       ctx.fillText(line, padX, startY + idx * lineHeight, maxDetailWidth);
@@ -638,6 +684,68 @@ export default function FlowCardSection({
             className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Location / City</label>
+          <input
+            type="text"
+            value={card.location || ''}
+            onChange={(e) => updateField('location', e.target.value)}
+            placeholder="Kolkata, India"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Social Handle</label>
+          <input
+            type="text"
+            value={card.socialHandle || ''}
+            onChange={(e) => updateField('socialHandle', e.target.value)}
+            placeholder="@rupam.dev"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-semibold text-muted-foreground mb-1">Short Tagline</label>
+          <input
+            type="text"
+            value={card.tagline || ''}
+            onChange={(e) => updateField('tagline', e.target.value)}
+            placeholder="Building modern web products"
+            className="w-full h-10 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      </div>
+
+      {/* QR Scan Action Mode */}
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-secondary/40 border border-border">
+        <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+          <QrCode size={14} className="text-primary" aria-hidden="true" />
+          QR Code Action
+        </span>
+        <div className="flex rounded-xl p-0.5 bg-background border border-border">
+          <button
+            type="button"
+            onClick={() => updateField('qrMode', 'link')}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+              card.qrMode !== 'vcard'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Profile / Website Link
+          </button>
+          <button
+            type="button"
+            onClick={() => updateField('qrMode', 'vcard')}
+            className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+              card.qrMode === 'vcard'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Save Contact (vCard)
+          </button>
+        </div>
       </div>
 
       {/* Card Finish & Back Pattern Selectors */}
@@ -725,18 +833,34 @@ export default function FlowCardSection({
               className="absolute inset-0 rounded-2xl border border-white/15 shadow-2xl p-5 sm:p-6 flex flex-col justify-between overflow-hidden"
             >
               <div className="min-w-0">
-                <h3 className="text-lg sm:text-xl font-bold tracking-tight truncate">
-                  {resolvedName}
-                </h3>
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+                    {resolvedName}
+                  </h3>
+                  {card.location?.trim() && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-medium shrink-0 mt-1"
+                      style={{ color: activeTheme.muted }}
+                    >
+                      <MapPin size={10} aria-hidden="true" />
+                      <span className="max-w-[110px] truncate">{card.location.trim()}</span>
+                    </span>
+                  )}
+                </div>
                 {(card.role?.trim() || card.company?.trim()) && (
                   <p className="text-xs sm:text-[13px] font-semibold truncate mt-0.5" style={{ color: activeTheme.accent }}>
                     {[card.role?.trim(), card.company?.trim()].filter(Boolean).join(' • ')}
                   </p>
                 )}
+                {card.tagline?.trim() && (
+                  <p className="text-[11px] italic truncate mt-1" style={{ color: activeTheme.muted }}>
+                    {card.tagline.trim()}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-end justify-between gap-4">
-                <div className="space-y-1.5 min-w-0 flex-1 text-[11px] leading-snug" style={{ color: activeTheme.muted }}>
+                <div className="space-y-1 min-w-0 flex-1 text-[11px] leading-snug" style={{ color: activeTheme.muted }}>
                   {card.phone?.trim() && (
                     <p className="flex items-center gap-1.5 truncate">
                       <Phone size={11} className="shrink-0" aria-hidden="true" />
@@ -747,6 +871,12 @@ export default function FlowCardSection({
                     <p className="flex items-center gap-1.5 truncate">
                       <Mail size={11} className="shrink-0" aria-hidden="true" />
                       <span className="truncate">{card.email.trim()}</span>
+                    </p>
+                  )}
+                  {card.socialHandle?.trim() && (
+                    <p className="flex items-center gap-1.5 truncate">
+                      <AtSign size={11} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{card.socialHandle.trim()}</span>
                     </p>
                   )}
                   <p className="flex items-center gap-1.5 truncate">
