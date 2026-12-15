@@ -1479,7 +1479,16 @@ export default function App() {
             freshData.bio !== profile.bio ||
             freshData.displayName !== profile.displayName ||
             freshData.avatarUrl !== profile.avatarUrl ||
-            JSON.stringify(freshData.theme) !== JSON.stringify(profile.theme)) {
+            freshData.isActive !== profile.isActive ||
+            freshData.hideBranding !== profile.hideBranding ||
+            freshData.showFlowCardOnPublic !== profile.showFlowCardOnPublic ||
+            freshData.contactFormEnabled !== profile.contactFormEnabled ||
+            freshData.emailCaptureEnabled !== profile.emailCaptureEnabled ||
+            JSON.stringify(freshData.theme) !== JSON.stringify(profile.theme) ||
+            JSON.stringify(freshData.flowCard) !== JSON.stringify(profile.flowCard) ||
+            JSON.stringify(freshData.upiTip) !== JSON.stringify(profile.upiTip) ||
+            JSON.stringify(freshData.vcard) !== JSON.stringify(profile.vcard) ||
+            JSON.stringify(freshData.seo) !== JSON.stringify(profile.seo)) {
 
             // Assign stable ids to fetched links
             if (freshData.links) {
@@ -1497,7 +1506,7 @@ export default function App() {
     }, 4000);
 
     return () => clearInterval(interval);
-  }, [view, profile.username, profile.links, profile.bio, profile.displayName, profile.avatarUrl, profile.theme]);
+  }, [view, profile]);
 
 
   // Auto-populate profile with Google data if empty
