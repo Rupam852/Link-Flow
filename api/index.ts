@@ -245,6 +245,110 @@ app.get("/api/profiles/uid/:uid", async (req, res) => {
   }
 });
 
+// Helper: Escape HTML for safe OG meta tag injection
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function renderOgHtml(rawUsername: string, req: express.Request, res: express.Response) {
+  const username = rawUsername.toLowerCase();
+  const reserved = ["api", "admin", "assets", "static", "edit", "preview", "index.html"];
+  if (!username || reserved.includes(username)) {
+    return res.status(404).send("Not Found");
+  }
+
+  let profile: any = null;
+  const cached = profileMemoryCache.get(username);
+  if (cached && cached.expiry > Date.now()) {
+    profile = cached.data;
+  } else if (redis) {
+    try {
+      profile = await redis.get(`profile:${username}`);
+    } catch {}
+  }
+
+  if (!profile) {
+    try {
+      await connectToDatabase();
+      profile = await Profile.findOne({ username: rawUsername })
+        .select("-inquiries -subscribers -email")
+        .lean();
+    } catch (dbErr) {
+      console.warn("OG DB lookup fallback:", dbErr);
+    }
+  }
+
+  const origin = `${req.headers["x-forwarded-proto"] || req.protocol || "https"}://${req.headers["x-forwarded-host"] || req.get("host") || "link-flow-program.vercel.app"}`;
+  const pageUrl = `${origin}/${encodeURIComponent(rawUsername)}`;
+
+  const title = escapeHtml(
+    profile?.seo?.title?.trim() ||
+      (profile ? `${profile.displayName || profile.username} | LinkFlow` : "LinkFlow")
+  );
+  const description = escapeHtml(
+    profile?.seo?.description?.trim() ||
+      profile?.bio?.trim() ||
+      "Consolidate your social channels, showcase your portfolio, and connect in one place."
+  );
+  const image = escapeHtml(
+    profile?.avatarUrl?.trim() || `${origin}/favicon.png`
+  );
+
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120, stale-while-revalidate=600");
+  return res.send(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${title}</title>
+    <meta name="title" content="${title}" />
+    <meta name="description" content="${description}" />
+    <meta property="og:type" content="profile" />
+    <meta property="og:url" content="${escapeHtml(pageUrl)}" />
+    <meta property="og:title" content="${title}" />
+    <meta property="og:description" content="${description}" />
+    <meta property="og:image" content="${image}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="${escapeHtml(pageUrl)}" />
+    <meta name="twitter:title" content="${title}" />
+    <meta name="twitter:description" content="${description}" />
+    <meta name="twitter:image" content="${image}" />
+  </head>
+  <body>
+    <p><a href="${escapeHtml(pageUrl)}">${title}</a></p>
+  </body>
+</html>`);
+}
+
+// Handle Vercel social-bot rewrite (?ogUser=username)
+app.use(async (req, res, next) => {
+  const ogUser = typeof req.query.ogUser === "string" ? req.query.ogUser.trim() : "";
+  if (ogUser && req.method === "GET") {
+    try {
+      return await renderOgHtml(ogUser, req, res);
+    } catch (err) {
+      console.error("OG render error:", err);
+    }
+  }
+  next();
+});
+
+// Direct OG test endpoint
+app.get("/api/og/:username", async (req, res) => {
+  try {
+    return await renderOgHtml(req.params.username, req, res);
+  } catch (err: any) {
+    console.error("OG endpoint error:", err);
+    res.status(500).send("Failed to render OG metadata");
+  }
+});
+
 // In-memory + Upstash Redis caching for ultrafast public profile responses
 const profileMemoryCache = new Map<string, { data: any; expiry: number }>();
 

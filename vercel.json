@@ -6,6 +6,17 @@
       "destination": "/api/index.ts"
     },
     {
+      "source": "/([^/.]+)",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Discordbot|LinkedInBot|Slackbot|Pinterest|Applebot|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/api/index.ts?ogUser=$1"
+    },
+    {
       "source": "/linkflow/(.*)",
       "destination": "/index.html"
     },
