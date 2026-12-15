@@ -104,6 +104,59 @@ const DEMO_SLIDES = [
   },
 ];
 
+const ROLE_USE_CASES = [
+  {
+    id: 'developers',
+    label: 'Developers',
+    headline: 'Showcase repos, demos & your digital dev card.',
+    points: [
+      'Auto-detected GitHub, X & portfolio links with clean section headers',
+      '3D Flow Card with GitHub handle & vCard QR for hackathons and meetups',
+      'Obsidian Pro & Dracula Dark themes with Tech Mono typography',
+    ],
+  },
+  {
+    id: 'creators',
+    label: 'Creators',
+    headline: 'Turn bio traffic into subscribers & brand collabs.',
+    points: [
+      'Direct Collab & Inquiry drawer delivered straight to your dashboard inbox',
+      'Scheduled links & Highlight badges (New, Featured, Limited) for launches',
+      'Dynamic WhatsApp & X link preview metadata for higher click-through',
+    ],
+  },
+  {
+    id: 'musicians',
+    label: 'Musicians',
+    headline: 'Let fans stream your tracks without leaving your page.',
+    points: [
+      'Built-in YouTube video & minimal Spotify audio card embeds',
+      'Custom Aurora Glass & Velvet Indigo themes with blurred cover art',
+      'High-res branded QR posters for gig flyers, merch & stage screens',
+    ],
+  },
+  {
+    id: 'freelancers',
+    label: 'Freelancers',
+    headline: 'Accept UPI tips, share contacts & win client leads.',
+    points: [
+      'One-tap UPI Tip card with scannable QR & instant UPI ID copy',
+      'Downloadable CR80 PDF Flow Card for physical PVC/NFC printing',
+      'One-tap vCard (.vcf) contact saving & PIN-locked client portals',
+    ],
+  },
+] as const;
+
+const COMPARISON_ROWS = [
+  { feature: 'Unlimited Links & Section Headers', linkflow: true, others: true },
+  { feature: 'Real-Time Views, CTR & Source Analytics', linkflow: true, others: 'Paid Pro' },
+  { feature: 'YouTube & Spotify Interactive Embeds', linkflow: true, others: 'Paid Pro' },
+  { feature: '3D Flow Card (JPEG & CR80 Print PDF)', linkflow: true, others: false },
+  { feature: 'UPI Tip Card, Collab Inbox & vCard', linkflow: true, others: 'Paid Pro' },
+  { feature: 'PIN-Locked Links & Scheduled Visibility', linkflow: true, others: 'Paid Pro' },
+  { feature: 'Hide Branding & Custom SEO Meta Tags', linkflow: true, others: 'Paid Pro' },
+];
+
 const FAQS = [
   {
     question: 'Is LinkFlow completely free to use?',
@@ -140,6 +193,7 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [showDemoModal, setShowDemoModal] = useState(false);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | null>(null);
+  const [activeRoleIdx, setActiveRoleIdx] = useState(0);
   const [demoSlideIdx, setDemoSlideIdx] = useState(0);
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const [miniCardFlipped, setMiniCardFlipped] = useState(false);
@@ -379,6 +433,12 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
               <Play size={12} className="text-primary fill-primary" aria-hidden="true" />
               <span>Watch Interactive Tour</span>
             </Button>
+            <Button asChild variant="ghost" size="sm" className="h-9 px-3.5 rounded-full text-xs font-semibold">
+              <a href="/rupam-bairagya" target="_blank" rel="noopener noreferrer">
+                <span>View Live Example</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+            </Button>
             <span className="text-xs text-muted-foreground flex items-center gap-1.5">
               <ShieldCheck size={14} className="text-emerald-500" aria-hidden="true" />
               No credit card required
@@ -539,6 +599,46 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
         </motion.div>
       </section>
 
+      {/* 3-Step How It Works Strip */}
+      <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-10">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              step: '01',
+              title: 'Claim Your Handle',
+              desc: 'Pick your unique username and sign in with Google in under 10 seconds.',
+            },
+            {
+              step: '02',
+              title: 'Customize & Build Flow Card',
+              desc: 'Add links, media embeds, themes, UPI tips, and design your 3D visiting card.',
+            },
+            {
+              step: '03',
+              title: 'Share & Track Live',
+              desc: 'Share on Instagram, X, or print QR/PDF cards while tracking views and CTR live.',
+            },
+          ].map((item, idx) => (
+            <motion.div
+              key={item.step}
+              initial={{ opacity: 0, y: 12 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.35, delay: idx * 0.06 }}
+              className="p-5 rounded-3xl border border-border bg-secondary/25 flex items-start gap-4"
+            >
+              <span className="text-xs font-extrabold font-mono px-2.5 py-1 rounded-xl bg-primary/10 text-primary border border-primary/20 shrink-0">
+                {item.step}
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{item.desc}</p>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
       {/* Bento Grid Features */}
       <section id="features" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-16 sm:py-24">
         <div className="max-w-2xl mb-12 space-y-2">
@@ -640,6 +740,100 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
               Track views, CTR %, Instagram vs QR scans, and customize how your link previews on WhatsApp and X.
             </p>
           </motion.div>
+        </div>
+      </section>
+
+      {/* Built For Interactive Role Switcher */}
+      <section className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-12 sm:py-16">
+        <div className="text-center mb-8 space-y-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-primary">Built For Everyone</span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+            Tailored for how you create &amp; share
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-1.5 p-1.5 rounded-2xl bg-secondary/60 border border-border max-w-fit mx-auto mb-6">
+          {ROLE_USE_CASES.map((role, idx) => (
+            <button
+              key={role.id}
+              type="button"
+              onClick={() => setActiveRoleIdx(idx)}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+                activeRoleIdx === idx
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {role.label}
+            </button>
+          ))}
+        </div>
+
+        <AnimatePresence mode="wait">
+          {(() => {
+            const activeRole = ROLE_USE_CASES[activeRoleIdx];
+            return (
+              <motion.div
+                key={activeRole.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="p-6 sm:p-8 rounded-3xl border border-border bg-secondary/30 space-y-4"
+              >
+                <h3 className="text-lg sm:text-xl font-bold text-foreground">{activeRole.headline}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {activeRole.points.map((pt) => (
+                    <div key={pt} className="p-3.5 rounded-2xl bg-background/80 border border-border flex items-start gap-2.5">
+                      <Check size={15} className="text-emerald-500 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span className="text-xs text-muted-foreground leading-relaxed">{pt}</span>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
+      </section>
+
+      {/* LinkFlow vs Others Comparison */}
+      <section className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 py-12">
+        <div className="text-center mb-8 space-y-2">
+          <span className="text-xs font-bold uppercase tracking-widest text-primary">Why LinkFlow</span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+            Pro features, without the monthly bill
+          </h2>
+        </div>
+
+        <div className="rounded-3xl border border-border bg-secondary/25 overflow-hidden">
+          <div className="grid grid-cols-12 px-5 py-3.5 bg-secondary/60 border-b border-border text-xs font-bold text-foreground">
+            <div className="col-span-6 sm:col-span-7">Feature</div>
+            <div className="col-span-3 sm:col-span-2 text-center text-primary">LinkFlow</div>
+            <div className="col-span-3 text-center text-muted-foreground">Others</div>
+          </div>
+          <div className="divide-y divide-border">
+            {COMPARISON_ROWS.map((row) => (
+              <div key={row.feature} className="grid grid-cols-12 px-5 py-3.5 items-center text-xs">
+                <div className="col-span-6 sm:col-span-7 font-medium text-foreground pr-2">{row.feature}</div>
+                <div className="col-span-3 sm:col-span-2 flex justify-center">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold text-[11px]">
+                    <Check size={12} aria-hidden="true" /> Free
+                  </span>
+                </div>
+                <div className="col-span-3 text-center">
+                  {row.others === true ? (
+                    <Check size={15} className="mx-auto text-muted-foreground" aria-hidden="true" />
+                  ) : row.others === false ? (
+                    <X size={15} className="mx-auto text-muted-foreground/50" aria-hidden="true" />
+                  ) : (
+                    <span className="text-[11px] font-semibold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                      {row.others}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
