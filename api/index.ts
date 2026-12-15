@@ -195,6 +195,7 @@ const profileSchema = new mongoose.Schema({
     other: { type: Number, default: 0 },
   },
   hideBranding: { type: Boolean, default: false },
+  showFlowCardOnPublic: { type: Boolean, default: false },
   seo: {
     title: { type: String, default: '' },
     description: { type: String, default: '' },

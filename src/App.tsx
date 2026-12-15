@@ -59,7 +59,8 @@ import {
   Type,
   Lock,
   MessageSquare,
-  UserPlus
+  UserPlus,
+  CreditCard
 } from 'lucide-react';
 import { auth, googleProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged, getRedirectResult } from './firebase';
 import type { User as FirebaseUser } from 'firebase/auth';
@@ -77,7 +78,7 @@ import {
   ContactInquiryModal,
   InquiriesEditorPanel,
 } from './components/CreatorInteractiveModals';
-import FlowCardSection, { type FlowCardData } from './components/FlowCardSection';
+import FlowCardSection, { PublicFlowCardModal, type FlowCardData } from './components/FlowCardSection';
 import ThemeToggleButton from './components/ThemeToggleButton';
 import { useThemeMode } from './context/ThemeContext';
 import { Button } from './components/ui/button';
@@ -219,6 +220,7 @@ interface Profile {
     other?: number;
   };
   hideBranding?: boolean;
+  showFlowCardOnPublic?: boolean;
   seo?: {
     title?: string;
     description?: string;
@@ -848,6 +850,7 @@ export default function App() {
   const [pinGateLink, setPinGateLink] = useState<Link | null>(null);
   const [showUpiModal, setShowUpiModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
+  const [showPublicFlowCardModal, setShowPublicFlowCardModal] = useState(false);
   const [selectedTemplateCategory, setSelectedTemplateCategory] = useState('All');
   const [templateSearchQuery, setTemplateSearchQuery] = useState('');
   const [isSavedSuccessfully, setIsSavedSuccessfully] = useState(false);
@@ -2007,8 +2010,8 @@ export default function App() {
               >
                 {profile.bio || "No bio yet."}
               </motion.p>
-              {/* Creator Interactive Action Pills (UPI Tip, Contact, Save Contact) */}
-              {((profile.upiTip?.enabled && profile.upiTip?.upiId) || profile.contactFormEnabled || profile.vcard?.enabled) && (
+              {/* Creator Interactive Action Pills (UPI Tip, Contact, Save Contact, Flow Card) */}
+              {((profile.upiTip?.enabled && profile.upiTip?.upiId) || profile.contactFormEnabled || profile.vcard?.enabled || profile.showFlowCardOnPublic) && (
                 <div className="flex flex-wrap items-center justify-center gap-2 mb-6">
                   {profile.upiTip?.enabled && profile.upiTip?.upiId && (
                     <button
@@ -2038,6 +2041,16 @@ export default function App() {
                     >
                       <UserPlus size={13} aria-hidden="true" />
                       <span>Save Contact</span>
+                    </button>
+                  )}
+                  {profile.showFlowCardOnPublic && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPublicFlowCardModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold border border-current/20 bg-current/10 hover:bg-current/15 transition-all active:scale-95"
+                    >
+                      <CreditCard size={13} aria-hidden="true" />
+                      <span>Flow Card</span>
                     </button>
                   )}
                 </div>
@@ -2227,6 +2240,14 @@ export default function App() {
               onClose={() => setShowContactModal(false)}
               username={profile.username}
               displayName={profile.displayName}
+            />
+
+            <PublicFlowCardModal
+              isOpen={showPublicFlowCardModal}
+              onClose={() => setShowPublicFlowCardModal(false)}
+              username={profile.username}
+              displayName={profile.displayName}
+              flowCard={profile.flowCard}
             />
           </div>
         )}
@@ -3860,6 +3881,36 @@ export default function App() {
                             )}
                           </div>
 
+                          {/* Show Flow Card on Public Link */}
+                          <div className="py-4 flex items-center justify-between gap-4">
+                            <div>
+                              <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                                <CreditCard size={15} className="text-primary" aria-hidden="true" />
+                                Show Flow Card on Public Link
+                              </h3>
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                Let visitors preview, flip, and download your Flow Card (OFF by default).
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={Boolean(profile.showFlowCardOnPublic)}
+                              onClick={() =>
+                                setProfile({ ...profile, showFlowCardOnPublic: !profile.showFlowCardOnPublic })
+                              }
+                              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                                profile.showFlowCardOnPublic ? 'bg-primary' : 'bg-secondary border border-border'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                                  profile.showFlowCardOnPublic ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
                           {/* Hide Powered by LinkFlow Branding */}
                           <div className="py-4 flex items-center justify-between gap-4">
                             <div>
@@ -4082,7 +4133,7 @@ export default function App() {
                         )}
 
                         {/* Interactive Action Pills Preview */}
-                        {((previewProfile.upiTip?.enabled && previewProfile.upiTip?.upiId) || previewProfile.contactFormEnabled || previewProfile.vcard?.enabled) && (
+                        {((previewProfile.upiTip?.enabled && previewProfile.upiTip?.upiId) || previewProfile.contactFormEnabled || previewProfile.vcard?.enabled || previewProfile.showFlowCardOnPublic) && (
                           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4">
                             {previewProfile.upiTip?.enabled && previewProfile.upiTip?.upiId && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
@@ -4100,6 +4151,12 @@ export default function App() {
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
                                 <UserPlus size={11} aria-hidden="true" />
                                 <span>Save Contact</span>
+                              </span>
+                            )}
+                            {previewProfile.showFlowCardOnPublic && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-current/20 bg-current/10">
+                                <CreditCard size={11} aria-hidden="true" />
+                                <span>Flow Card</span>
                               </span>
                             )}
                           </div>
