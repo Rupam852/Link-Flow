@@ -77,16 +77,28 @@
    ```
 
 3. **Configure Environment Variables:**
-   Create a `.env` file in the root directory:
+   Copy `.env.example` to `.env` in the root directory and fill in the required values:
+   ```bash
+   cp .env.example .env
+   ```
    ```env
-   # MongoDB Connection
+   # Required: MongoDB Connection
    MONGODB_URI=your_mongodb_connection_uri_here
 
-   # Upstash Redis (Optional L2 Cache)
+   # Required: Firebase Web App & JWT Verification Config
+   VITE_FIREBASE_PROJECT_ID=your_project_id
+   VITE_FIREBASE_APP_ID=your_app_id
+   VITE_FIREBASE_API_KEY=your_api_key
+   VITE_FIREBASE_AUTH_DOMAIN=your_auth_domain
+   VITE_FIREBASE_STORAGE_BUCKET=your_storage_bucket
+   VITE_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
+   VITE_FIREBASE_MEASUREMENT_ID=your_measurement_id
+
+   # Optional: Upstash Redis (L2 Cache)
    UPSTASH_REDIS_REST_URL=your_upstash_redis_rest_url
    UPSTASH_REDIS_REST_TOKEN=your_upstash_redis_rest_token
 
-   # Cloudinary (Optional Image Upload/Delete)
+   # Optional: Cloudinary (Image Upload/Delete)
    VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name
    VITE_CLOUDINARY_UPLOAD_PRESET=your_upload_preset
    CLOUDINARY_API_KEY=your_api_key

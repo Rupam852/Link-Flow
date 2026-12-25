@@ -20,8 +20,7 @@ const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-const toLocalValue = (d: Date) =>
-  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const toLocalValue = (d: Date) => d.toISOString();
 
 const parseValue = (val?: string): Date | null => {
   if (!val) return null;

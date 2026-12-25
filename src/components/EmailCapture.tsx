@@ -158,8 +158,13 @@ export function EmailEditorPanel({ username, authToken, getAuthToken }: EmailEdi
   };
 
   const handleExportCSV = () => {
-    const csvContent = 'Email\n' + subscribers.join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const sanitizeCsvCell = (val: string) => {
+      const str = String(val ?? '');
+      const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+    const csvContent = 'Email\n' + subscribers.map(sanitizeCsvCell).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

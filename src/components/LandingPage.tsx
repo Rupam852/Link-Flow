@@ -185,6 +185,10 @@ const FAQS = [
   },
 ];
 
+const RESERVED_HANDLES = new Set([
+  'api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html', 'privacy', 'terms',
+]);
+
 export default function LandingPage({ onLogin, loginError, clearLoginError }: LandingPageProps) {
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
@@ -215,6 +219,12 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
     const trimmed = username.trim().toLowerCase();
     if (!trimmed || trimmed.length < 3 || !/^[a-z0-9-]+$/.test(trimmed)) {
       setUsernameStatus('idle');
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+      return;
+    }
+
+    if (RESERVED_HANDLES.has(trimmed)) {
+      setUsernameStatus('taken');
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
       return;
     }
@@ -258,8 +268,8 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
       setError('Username can only contain letters, numbers, and hyphens.');
       return;
     }
-    if (usernameStatus === 'taken') {
-      setError('This username is already taken. Please choose another.');
+    if (RESERVED_HANDLES.has(trimmedUsername) || usernameStatus === 'taken') {
+      setError('This username is reserved or already taken. Please choose another.');
       return;
     }
     if (usernameStatus === 'checking') {

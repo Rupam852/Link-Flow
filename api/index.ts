@@ -19,7 +19,71 @@ const redis =
     : null;
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3000;
+
+const RESERVED_USERNAMES = new Set([
+  "api", "admin", "assets", "static", "edit", "preview", "index.html", "privacy", "terms"
+]);
+
+function sanitizePublicProfile(raw: any) {
+  if (!raw) return raw;
+  const { inquiries, subscribers, email, ...rest } = raw;
+  if (Array.isArray(rest.links)) {
+    rest.links = rest.links.map((l: any) => {
+      if (!l) return l;
+      const { lockPin, ...linkRest } = l;
+      if (lockPin) {
+        return { ...linkRest, isLocked: true, url: "" };
+      }
+      return { ...linkRest, isLocked: false };
+    });
+  }
+  return rest;
+}
+
+async function destroyCloudinaryImageByUrl(imageUrl?: string): Promise<{ success: boolean; result?: string; note?: string; error?: string }> {
+  if (!imageUrl || typeof imageUrl !== "string" || !imageUrl.includes("cloudinary.com")) {
+    return { success: false, error: "Invalid Cloudinary URL" };
+  }
+  const urlParts = imageUrl.split("/upload/");
+  if (urlParts.length < 2) {
+    return { success: false, error: "Invalid Cloudinary URL format" };
+  }
+  const afterUpload = urlParts[1];
+  const withoutVersion = afterUpload.replace(/^v\d+\//, "");
+  const publicId = withoutVersion.replace(/\.[^/.]+$/, "");
+  if (!publicId) {
+    return { success: false, error: "Could not extract public_id from URL" };
+  }
+  const cloudName = process.env.VITE_CLOUDINARY_CLOUD_NAME;
+  const apiKey = process.env.CLOUDINARY_API_KEY;
+  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+  if (!cloudName || !apiKey || !apiSecret) {
+    return { success: false, error: "Cloudinary credentials not configured on server" };
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signaturePayload = `public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
+  const signature = crypto.createHash("sha1").update(signaturePayload).digest("hex");
+  const formData = new URLSearchParams();
+  formData.append("public_id", publicId);
+  formData.append("timestamp", timestamp.toString());
+  formData.append("api_key", apiKey);
+  formData.append("signature", signature);
+  const cloudinaryRes = await fetch(
+    `https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: formData.toString(),
+    }
+  );
+  const data = await cloudinaryRes.json();
+  if (data.result === "ok") {
+    return { success: true, result: data.result };
+  }
+  return { success: true, result: data.result, note: "Image may not exist on Cloudinary" };
+}
 
 // Security 1: Hardened CORS (Environment-aware: Strictly NO localhost in Production)
 const isProduction = process.env.NODE_ENV === "production";
@@ -243,6 +307,14 @@ app.get("/api/cron/keep-alive", async (req, res) => {
 
 app.get("/api/profiles/uid/:uid", async (req, res) => {
   try {
+    const authResult = await verifyFirebaseToken(req, req.params.uid);
+    if (!authResult.isValid) {
+      return res.status(401).json({
+        error: "Unauthorized: Invalid or missing token",
+        reason: authResult.reason,
+      });
+    }
+
     await connectToDatabase();
     const profile = await Profile.findOne({ uid: req.params.uid }).lean();
     if (profile) {
@@ -391,7 +463,7 @@ app.get("/api/profiles/:username", async (req, res) => {
       const cached = profileMemoryCache.get(username);
       if (cached && cached.expiry > now) {
         res.setHeader('Cache-Control', 'public, max-age=2, s-maxage=10, stale-while-revalidate=600');
-        return res.json(cached.data);
+        return res.json(sanitizePublicProfile(cached.data));
       }
 
       // 2. Check L2 Upstash Redis cache
@@ -399,9 +471,10 @@ app.get("/api/profiles/:username", async (req, res) => {
         try {
           const redisCached = await redis.get(`profile:${username}`);
           if (redisCached) {
-            profileMemoryCache.set(username, { data: redisCached, expiry: now + 30000 });
+            const sanitizedCached = sanitizePublicProfile(redisCached);
+            profileMemoryCache.set(username, { data: sanitizedCached, expiry: now + 30000 });
             res.setHeader('Cache-Control', 'public, max-age=2, s-maxage=10, stale-while-revalidate=600');
-            return res.json(redisCached);
+            return res.json(sanitizedCached);
           }
         } catch (err) {
           console.warn("Redis GET fallback to MongoDB:", err);
@@ -410,10 +483,11 @@ app.get("/api/profiles/:username", async (req, res) => {
     }
 
     await connectToDatabase();
-    const profile = await Profile.findOne({ username: rawUsername })
+    const rawProfile = await Profile.findOne({ username: rawUsername })
       .select('-inquiries -subscribers -email')
       .lean();
-    if (profile) {
+    if (rawProfile) {
+      const profile = sanitizePublicProfile(rawProfile);
       if (!isPoll) {
         profileMemoryCache.set(username, { data: profile, expiry: now + 30000 }); // 30s L1 cache
         if (redis) {
@@ -453,25 +527,62 @@ app.post("/api/profiles/:username/links/click", clickRateLimiter, async (req, re
         { username, "links.id": linkId },
         { $inc: { "links.$.clicks": 1 } },
         { new: true }
-      );
-      if (profile) return res.json({ success: true, profile });
+      ).select("_id").lean();
+      if (profile) return res.json({ success: true });
     }
 
-    // Fallback: match by URL
+    // Fallback: match by URL (only for unlocked links)
     const profile = await Profile.findOneAndUpdate(
-      { username, "links.url": url },
+      { username, links: { $elemMatch: { url, $or: [{ lockPin: "" }, { lockPin: { $exists: false } }] } } },
       { $inc: { "links.$.clicks": 1 } },
       { new: true }
-    );
+    ).select("_id").lean();
 
     if (profile) {
-      res.json({ success: true, profile });
+      res.json({ success: true });
     } else {
       res.status(404).json({ error: "Link or profile not found" });
     }
   } catch (err: any) {
     console.error("Click tracking error:", err);
     res.status(500).json({ error: "Failed to record click", details: err.message });
+  }
+});
+
+// Server-side PIN verification for locked links
+app.post("/api/profiles/:username/links/:linkId/unlock", clickRateLimiter, async (req, res) => {
+  try {
+    await connectToDatabase();
+    const { username, linkId } = req.params;
+    const pin = String(req.body?.pin || "").trim();
+
+    if (!pin) {
+      return res.status(400).json({ error: "PIN is required" });
+    }
+
+    const profile = await Profile.findOne({ username }).select("links").lean();
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found" });
+    }
+
+    const targetLink = (profile.links || []).find((l: any) => l.id === linkId);
+    if (!targetLink) {
+      return res.status(404).json({ error: "Link not found" });
+    }
+
+    if (targetLink.lockPin && String(targetLink.lockPin).trim() !== pin) {
+      return res.status(403).json({ error: "Incorrect PIN. Please try again." });
+    }
+
+    await Profile.updateOne(
+      { username, "links.id": linkId },
+      { $inc: { "links.$.clicks": 1 } }
+    );
+
+    res.json({ success: true, url: targetLink.url });
+  } catch (err: any) {
+    console.error("Link unlock error:", err);
+    res.status(500).json({ error: "Failed to unlock link", details: err.message });
   }
 });
 
@@ -533,7 +644,7 @@ async function fetchGooglePublicKeys(): Promise<Record<string, string>> {
 }
 
 // Lightweight dynamic Firebase JWT verification helper using Google securetoken public endpoints
-async function verifyFirebaseToken(req: any, expectedUid: string): Promise<{ isValid: boolean; reason?: string }> {
+async function verifyFirebaseToken(req: any, expectedUid?: string): Promise<{ isValid: boolean; uid?: string; reason?: string }> {
   try {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -591,8 +702,8 @@ async function verifyFirebaseToken(req: any, expectedUid: string): Promise<{ isV
       return { isValid: false, reason: `Token expired at ${payload.exp} (current time ${now})` };
     }
     
-    // Verify subject matches expected UID
-    if (payload.sub !== expectedUid) {
+    // Verify subject matches expected UID (if provided)
+    if (expectedUid && payload.sub !== expectedUid) {
       return { isValid: false, reason: `UID mismatch: token sub '${payload.sub}' does not match expected '${expectedUid}'` };
     }
 
@@ -619,7 +730,7 @@ async function verifyFirebaseToken(req: any, expectedUid: string): Promise<{ isV
       return { isValid: false, reason: "Cryptographic signature verification failed" };
     }
     
-    return { isValid: true };
+    return { isValid: true, uid: payload.sub };
   } catch (err: any) {
     console.error("Token verification failed:", err);
     return { isValid: false, reason: `Catch error: ${err.message}` };
@@ -639,9 +750,27 @@ app.put("/api/profiles/uid/:uid", async (req, res) => {
       });
     }
 
-    const { _id, __v, ...updateData } = req.body;
+    const { _id, __v, subscribers, inquiries, views, sourceStats, ...updateData } = req.body;
 
-    // Security: Sanitize all link URLs to prevent Stored XSS via javascript: or data: URIs
+    if (typeof updateData.username === "string") {
+      const normalizedUsername = updateData.username.trim().toLowerCase();
+      if (RESERVED_USERNAMES.has(normalizedUsername)) {
+        return res.status(400).json({ error: "This username is reserved by the application." });
+      }
+    }
+
+    const existingProfile = await Profile.findOne({ uid: req.params.uid })
+      .select("avatarUrl theme.backgroundImageUrl links")
+      .lean();
+
+    // Security: Sanitize all link URLs and preserve server-side link click counts
+    const existingClicks = new Map<string, number>();
+    if (Array.isArray(existingProfile?.links)) {
+      for (const l of existingProfile.links) {
+        if (l?.id) existingClicks.set(l.id, l.clicks || 0);
+      }
+    }
+
     if (Array.isArray(updateData.links)) {
       updateData.links = updateData.links.map((link: any) => {
         if (link && typeof link.url === "string") {
@@ -649,6 +778,9 @@ app.put("/api/profiles/uid/:uid", async (req, res) => {
           if (trimmed.startsWith("javascript:") || trimmed.startsWith("data:text/html") || trimmed.startsWith("vbscript:")) {
             link.url = "#";
           }
+        }
+        if (link && link.id && existingClicks.has(link.id)) {
+          link.clicks = existingClicks.get(link.id);
         }
         return link;
       });
@@ -660,12 +792,61 @@ app.put("/api/profiles/uid/:uid", async (req, res) => {
       { new: true, upsert: true, runValidators: true }
     );
     await invalidateProfileCache(profile?.username || updateData?.username);
+
+    // Clean up replaced Cloudinary assets only AFTER database save succeeds
+    if (existingProfile) {
+      const oldAvatar = existingProfile.avatarUrl;
+      const newAvatar = updateData.avatarUrl;
+      if (oldAvatar && oldAvatar !== newAvatar && oldAvatar.includes("cloudinary.com")) {
+        destroyCloudinaryImageByUrl(oldAvatar).catch((e) => console.warn("Old avatar cleanup failed:", e));
+      }
+      const oldBg = existingProfile.theme?.backgroundImageUrl;
+      const newBg = updateData.theme?.backgroundImageUrl;
+      if (oldBg && oldBg !== newBg && oldBg.includes("cloudinary.com")) {
+        destroyCloudinaryImageByUrl(oldBg).catch((e) => console.warn("Old bg cleanup failed:", e));
+      }
+    }
+
     res.json(profile);
   } catch (err: any) {
     if (err.code === 11000) {
       return res.status(409).json({ error: "Username already taken" });
     }
     res.status(400).json({ error: "Error updating profile", details: err.message });
+  }
+});
+
+// Dedicated authenticated endpoint to reset analytics counters
+app.post("/api/profiles/uid/:uid/analytics/reset", async (req, res) => {
+  try {
+    await connectToDatabase();
+    const authResult = await verifyFirebaseToken(req, req.params.uid);
+    if (!authResult.isValid) {
+      return res.status(401).json({
+        error: "Unauthorized: Invalid or missing token",
+        reason: authResult.reason,
+      });
+    }
+
+    const profile = await Profile.findOne({ uid: req.params.uid });
+    if (!profile) {
+      return res.status(404).json({ error: "Profile not found" });
+    }
+
+    profile.views = 0;
+    profile.sourceStats = { direct: 0, instagram: 0, qr: 0, other: 0 };
+    if (Array.isArray(profile.links)) {
+      profile.links = profile.links.map((l: any) => {
+        const obj = typeof l.toObject === "function" ? l.toObject() : l;
+        return { ...obj, clicks: 0 };
+      });
+    }
+    await profile.save();
+    await invalidateProfileCache(profile.username);
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    console.error("Analytics reset error:", err);
+    res.status(500).json({ error: "Failed to reset analytics", details: err.message });
   }
 });
 
@@ -703,11 +884,10 @@ app.post("/api/profiles/:username/subscribers", subscribeRateLimiter, async (req
     const { email } = req.body;
     const username = req.params.username;
 
-    if (!email || !/\S+@\S+\.\S+/.test(email)) {
+    const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || /^[=+\-@]/.test(cleanEmail)) {
       return res.status(400).json({ error: "Please provide a valid email address." });
     }
-
-    const cleanEmail = email.toLowerCase().trim();
     const profile = await Profile.findOneAndUpdate(
       { username },
       { $addToSet: { subscribers: cleanEmail } },
@@ -859,68 +1039,40 @@ app.delete("/api/profiles/:username/inquiries/:inquiryId", async (req, res) => {
   }
 });
 
-// Cloudinary: Delete old background image by URL (Rate limited)
+// Cloudinary: Delete owned image by URL (Authenticated + Rate limited)
 app.post("/api/cloudinary/delete", cloudinaryDeleteLimiter, async (req, res) => {
   try {
-    const { imageUrl } = req.body;
+    const authResult = await verifyFirebaseToken(req);
+    if (!authResult.isValid || !authResult.uid) {
+      return res.status(401).json({ error: "Unauthorized: Invalid or missing token", reason: authResult.reason });
+    }
 
+    const { imageUrl } = req.body;
     if (!imageUrl || typeof imageUrl !== "string") {
       return res.status(400).json({ error: "imageUrl is required" });
     }
 
-    // Extract public_id from Cloudinary URL
-    // Example URL: https://res.cloudinary.com/<cloud_name>/image/upload/v1234567890/abcdef123.jpg
-    const urlParts = imageUrl.split("/upload/");
-    if (urlParts.length < 2) {
-      return res.status(400).json({ error: "Invalid Cloudinary URL format" });
+    await connectToDatabase();
+    const ownerProfile = await Profile.findOne({ uid: authResult.uid })
+      .select("avatarUrl theme.backgroundImageUrl")
+      .lean();
+    if (!ownerProfile) {
+      return res.status(404).json({ error: "Owner profile not found" });
     }
 
-    // Remove version prefix (e.g. "v1234567890/") if present, then strip extension
-    const afterUpload = urlParts[1];
-    const withoutVersion = afterUpload.replace(/^v\d+\//, "");
-    const publicId = withoutVersion.replace(/\.[^/.]+$/, ""); // remove file extension
+    const isOwnedAsset =
+      ownerProfile.avatarUrl === imageUrl ||
+      ownerProfile.theme?.backgroundImageUrl === imageUrl;
 
-    if (!publicId) {
-      return res.status(400).json({ error: "Could not extract public_id from URL" });
+    if (!isOwnedAsset) {
+      return res.status(403).json({ error: "Forbidden: You do not own this asset" });
     }
 
-    const cloudName = process.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const apiKey = process.env.CLOUDINARY_API_KEY;
-    const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-    if (!cloudName || !apiKey || !apiSecret) {
-      return res.status(500).json({ error: "Cloudinary credentials not configured on server" });
+    const result = await destroyCloudinaryImageByUrl(imageUrl);
+    if (!result.success) {
+      return res.status(result.error?.includes("credentials") ? 500 : 400).json({ error: result.error });
     }
-
-    // Generate SHA1 signature: timestamp + public_id + api_secret
-    const timestamp = Math.floor(Date.now() / 1000);
-    const signaturePayload = `public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
-    const signature = crypto.createHash("sha1").update(signaturePayload).digest("hex");
-
-    // Call Cloudinary destroy API
-    const formData = new URLSearchParams();
-    formData.append("public_id", publicId);
-    formData.append("timestamp", timestamp.toString());
-    formData.append("api_key", apiKey);
-    formData.append("signature", signature);
-
-    const cloudinaryRes = await fetch(
-      `https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: formData.toString(),
-      }
-    );
-
-    const data = await cloudinaryRes.json();
-
-    if (data.result === "ok") {
-      res.json({ success: true, result: data.result });
-    } else {
-      // not_found is not a hard error — image may have been manually deleted
-      res.json({ success: true, result: data.result, note: "Image may not exist on Cloudinary" });
-    }
+    res.json(result);
   } catch (err: any) {
     console.error("Cloudinary delete error:", err);
     res.status(500).json({ error: "Failed to delete image from Cloudinary", details: err.message });

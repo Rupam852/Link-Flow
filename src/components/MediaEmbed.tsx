@@ -235,6 +235,7 @@ function YouTubeMinimalMusicCard({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [pendingPlay, setPendingPlay] = useState(false);
+  const pendingPlayRef = useRef(false);
   const [isInApp, setIsInApp] = useState(false);
   const [showInAppModal, setShowInAppModal] = useState(false);
   const playerRef = useRef<any>(null);
@@ -302,7 +303,8 @@ function YouTubeMinimalMusicCard({
               } catch {}
 
               // If user tapped before player was ready OR autoplay is on
-              if (autoplay || pendingPlay) {
+              if (autoplay || pendingPlayRef.current) {
+                pendingPlayRef.current = false;
                 startPlayback();
               }
             },
@@ -364,7 +366,7 @@ function YouTubeMinimalMusicCard({
         playerRef.current = null;
       }
     };
-  }, [videoId, autoplay, pendingPlay]);
+  }, [videoId, autoplay]);
 
   const togglePlay = (e: React.MouseEvent | React.TouchEvent) => {
     e.preventDefault();
@@ -377,8 +379,9 @@ function YouTubeMinimalMusicCard({
       return;
     }
 
-    // If player not initialized yet, queue play request
+    // If player not initialized yet, queue play request without destroying player
     if (!playerRef.current || !isReady) {
+      pendingPlayRef.current = true;
       setPendingPlay(true);
       return;
     }

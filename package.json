@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx api/index.ts",
     "build": "vite build",
-    "start": "node api/index.ts",
+    "start": "tsx api/server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit"

@@ -28,34 +28,56 @@ import { Button } from './ui/button';
 /* 1. PIN Gate Modal for Locked Links */
 export function PinGateModal({
   isOpen,
+  username,
+  linkId,
   linkTitle,
-  expectedPin,
   onClose,
   onUnlock,
 }: {
   isOpen: boolean;
+  username: string;
+  linkId: string;
   linkTitle: string;
-  expectedPin: string;
   onClose: () => void;
-  onUnlock: () => void;
+  onUnlock: (unlockedUrl: string) => void;
 }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPin('');
       setError('');
+      setIsVerifying(false);
     }
   }, [isOpen]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pin.trim() === expectedPin.trim()) {
-      onUnlock();
+    if (!pin.trim() || !username || !linkId) return;
+    setIsVerifying(true);
+    setError('');
+    try {
+      const res = await fetch(
+        `/api/profiles/${encodeURIComponent(username)}/links/${encodeURIComponent(linkId)}/unlock`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: pin.trim() }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setError(data.error || 'Incorrect PIN. Please try again.');
+        return;
+      }
+      onUnlock(data.url);
       onClose();
-    } else {
-      setError('Incorrect PIN. Please try again.');
+    } catch {
+      setError('Failed to verify PIN. Please try again.');
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -109,9 +131,9 @@ export function PinGateModal({
                     {error && (
                       <p className="text-xs text-destructive font-medium">{error}</p>
                     )}
-                    <Button type="submit" className="w-full h-11 rounded-xl text-xs font-semibold">
+                    <Button type="submit" disabled={isVerifying} className="w-full h-11 rounded-xl text-xs font-semibold">
                       <Unlock size={15} aria-hidden="true" />
-                      <span>Unlock &amp; Open</span>
+                      <span>{isVerifying ? 'Verifying...' : 'Unlock & Open'}</span>
                     </Button>
                   </form>
                 </DialogContent>

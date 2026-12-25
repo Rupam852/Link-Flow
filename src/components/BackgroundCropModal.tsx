@@ -148,20 +148,6 @@ export default function BackgroundCropModal({
         throw new Error(data.error?.message || 'Cloudinary upload failed');
       }
 
-      // 4. Naya URL milte hi purana background delete karo (silently)
-      if (oldImageUrl && oldImageUrl.includes('cloudinary.com')) {
-        try {
-          await fetch('/api/cloudinary/delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ imageUrl: oldImageUrl }),
-          });
-        } catch (deleteErr) {
-          // Delete fail hone pe upload cancel mat karo — silently ignore
-          console.warn('Old background delete failed (non-critical):', deleteErr);
-        }
-      }
-
       onUploadSuccess(data.secure_url);
       onClose();
     } catch (err: any) {

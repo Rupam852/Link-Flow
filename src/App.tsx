@@ -103,7 +103,9 @@ import {
 } from './components/ui/dialog';
 
 export interface Link {
+  _id?: string;
   id?: string; // Stable ID for Reorder tracking key
+  isLocked?: boolean;
   type?: 'link' | 'header';
   title: string;
   url: string;
@@ -834,6 +836,15 @@ export default function App() {
 
   const [isSaving, setIsSaving] = useState(false);
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>('');
+  const draftRevisionRef = useRef(0);
+  const skipNextRevisionRef = useRef(false);
+  useEffect(() => {
+    if (skipNextRevisionRef.current) {
+      skipNextRevisionRef.current = false;
+      return;
+    }
+    draftRevisionRef.current += 1;
+  }, [profile]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [editorTab, setEditorTab] = useState<'links' | 'profile' | 'appearance' | 'analytics' | 'settings'>('links');
@@ -944,7 +955,27 @@ export default function App() {
     if (!user) return;
     setIsRefreshingAnalytics(true);
     try {
-      await fetchProfile(user.uid, true);
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/profiles/uid/${user.uid}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const fresh = await res.json();
+        const clicksMap = new Map<string, number>();
+        if (Array.isArray(fresh.links)) {
+          for (const l of fresh.links) {
+            if (l?.id) clicksMap.set(l.id, l.clicks || 0);
+          }
+        }
+        setProfile((prev) => ({
+          ...prev,
+          views: fresh.views ?? prev.views,
+          sourceStats: fresh.sourceStats ?? prev.sourceStats,
+          links: prev.links.map((l) =>
+            l.id && clicksMap.has(l.id) ? { ...l, clicks: clicksMap.get(l.id) } : l
+          ),
+        }));
+      }
     } catch (err) {
       console.error("Failed to refresh analytics:", err);
     } finally {
@@ -960,46 +991,25 @@ export default function App() {
     setIsResettingAnalytics(true);
     try {
       const token = await user.getIdToken();
-      const updatedLinks = profile.links.map(link => ({
-        ...link,
-        clicks: 0
-      }));
-
-      // Sanitize profile like handleSave does
-      const { _id, __v, ...pureProfileData } = profile as any;
-      const sanitizedLinks = updatedLinks.map((link: any) => {
-        const trimmedUrl = link.url ? link.url.trim() : '';
-        if (trimmedUrl && !/^(https?:\/\/|mailto:|tel:)/.test(trimmedUrl) && !trimmedUrl.startsWith('/')) {
-          return { ...link, url: `https://${trimmedUrl}` };
-        }
-        return { ...link, url: trimmedUrl };
-      });
-
-      const updatedProfile = {
-        ...pureProfileData,
-        uid: user.uid,
-        username: profile.username,
-        views: 0,
-        sourceStats: { direct: 0, instagram: 0, qr: 0, other: 0 },
-        links: sanitizedLinks
-      };
-
-      const res = await fetch(`/api/profiles/uid/${user.uid}`, {
-        method: 'PUT',
+      const res = await fetch(`/api/profiles/uid/${user.uid}/analytics/reset`, {
+        method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify(updatedProfile),
       });
 
       if (res.ok) {
+        const zeroedLinks = profile.links.map((link) => ({ ...link, clicks: 0 }));
+        const updatedProfile = {
+          ...profile,
+          views: 0,
+          sourceStats: { direct: 0, instagram: 0, qr: 0, other: 0 },
+          links: zeroedLinks,
+        };
         setProfile(updatedProfile);
         setLastSavedSnapshot(JSON.stringify(updatedProfile));
-        const cacheKey = `linkflow_profile_cache_uid_${user.uid}`;
-        const usernameCacheKey = `linkflow_profile_cache_${profile.username}`;
-        localStorage.setItem(cacheKey, JSON.stringify(updatedProfile));
-        localStorage.setItem(usernameCacheKey, JSON.stringify(updatedProfile));
+        localStorage.setItem(`linkflow_profile_cache_uid_${user.uid}`, JSON.stringify(updatedProfile));
+        localStorage.setItem(`linkflow_profile_cache_${profile.username}`, JSON.stringify(updatedProfile));
       } else {
         console.error('Failed to reset analytics');
         alert("Failed to reset analytics. Please try again.");
@@ -1135,7 +1145,15 @@ export default function App() {
 
     try {
       const endpoint = isUid ? `/api/profiles/uid/${id}` : `/api/profiles/${id}`;
-      const res = await fetch(endpoint);
+      const fetchHeaders: Record<string, string> = {};
+      if (isUid) {
+        const tokenSource = autoSaveUserData || auth.currentUser;
+        if (tokenSource?.getIdToken) {
+          const token = await tokenSource.getIdToken();
+          fetchHeaders['Authorization'] = `Bearer ${token}`;
+        }
+      }
+      const res = await fetch(endpoint, { headers: fetchHeaders });
       if (res.ok) {
         const data = await res.json();
         if (data && data.links) {
@@ -1267,20 +1285,6 @@ export default function App() {
       const data = await response.json();
       if (data.secure_url) {
         setProfile(prev => ({ ...prev, avatarUrl: data.secure_url }));
-
-        // Naya avatar set hone ke baad purana Cloudinary se delete karo (silently)
-        if (oldAvatarUrl && oldAvatarUrl.includes('cloudinary.com')) {
-          try {
-            await fetch('/api/cloudinary/delete', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ imageUrl: oldAvatarUrl }),
-            });
-          } catch (deleteErr) {
-            // Delete fail hone pe upload cancel mat karo — silently ignore
-            console.warn('Old avatar delete failed (non-critical):', deleteErr);
-          }
-        }
       } else {
         throw new Error(data.error?.message || "Upload failed");
       }
@@ -1464,15 +1468,34 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Real-time Live Sync Polling for Public Profiles
+  // Real-time Live Sync Polling for Public Profiles (visibility-aware & rate-limit safe)
   useEffect(() => {
     if (view !== 'public' || !profile.username) return;
 
-    // Periodically poll for updates every 4 seconds
-    const interval = setInterval(async () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+    let nextDelay = 15000;
+
+    const scheduleNext = (delay: number) => {
+      if (cancelled) return;
+      timer = setTimeout(pollOnce, delay);
+    };
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        scheduleNext(15000);
+        return;
+      }
       try {
         const endpoint = `/api/profiles/${profile.username}?poll=true`;
         const res = await fetch(endpoint);
+        if (res.status === 429) {
+          nextDelay = Math.min(nextDelay * 2, 120000);
+          scheduleNext(nextDelay);
+          return;
+        }
+        nextDelay = 15000;
         if (res.ok) {
           const freshData = await res.json();
           // Check if anything has actually changed to avoid unnecessary state triggers
@@ -1504,9 +1527,15 @@ export default function App() {
       } catch (err) {
         console.warn('Real-time sync polling failed:', err);
       }
-    }, 4000);
+      scheduleNext(nextDelay);
+    };
 
-    return () => clearInterval(interval);
+    scheduleNext(nextDelay);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [view, profile]);
 
 
@@ -1624,7 +1653,11 @@ export default function App() {
       return;
     }
     const clean = val.toLowerCase().trim().replace(/[^\w-]/g, '');
-    if (clean !== val || val.length < 3) {
+    if (
+      clean !== val ||
+      val.length < 3 ||
+      ['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html', 'privacy', 'terms'].includes(clean)
+    ) {
       setUsernameStatus('invalid');
       return;
     }
@@ -1749,6 +1782,7 @@ export default function App() {
   };
 
   const handleSave = async () => {
+    const submittedRevision = draftRevisionRef.current;
     setIsSaving(true);
     setSaveError(null);
     setIsSavedSuccessfully(false);
@@ -1825,7 +1859,10 @@ export default function App() {
         });
 
         if (retryRes.ok) {
-          setProfile(finalProfile);
+          if (draftRevisionRef.current === submittedRevision) {
+            skipNextRevisionRef.current = true;
+            setProfile(finalProfile);
+          }
           saveSuccess = true;
         } else {
           setSaveError("An error occurred while creating your unique link.");
@@ -1835,21 +1872,23 @@ export default function App() {
           return;
         }
       } else if (res.ok) {
-        setProfile(updatedProfile);
+        if (draftRevisionRef.current === submittedRevision) {
+          skipNextRevisionRef.current = true;
+          setProfile(updatedProfile);
+        }
         saveSuccess = true;
       }
 
       if (saveSuccess) {
         setIsSavedSuccessfully(true);
         setShowSaveToast(true);
-        // Update local storage cache immediately with the saved state to prevent SWR from loading stale data
         const freshProfile = res.ok ? updatedProfile : { ...updatedProfile, username: profile.username };
-        setLastSavedSnapshot(JSON.stringify(freshProfile));
+        if (draftRevisionRef.current === submittedRevision) {
+          setLastSavedSnapshot(JSON.stringify(freshProfile));
+          fetchProfile(targetUid, true);
+        }
         localStorage.setItem(`linkflow_profile_cache_uid_${targetUid}`, JSON.stringify(freshProfile));
         localStorage.setItem(`linkflow_profile_cache_${freshProfile.username}`, JSON.stringify(freshProfile));
-
-        // Silently refresh profile to ensure state is binary-perfect with DB
-        fetchProfile(targetUid, true);
         // Clear success state after 3 seconds
         setTimeout(() => {
           setIsSavedSuccessfully(false);
@@ -2152,16 +2191,16 @@ export default function App() {
                           whileTap={{ scale: 0.98 }}
                           transition={{ delay: 0.15 + Math.min(idx * 0.035, 0.28), duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                           {...animProps}
-                          href={link.lockPin ? '#' : link.url}
+                          href={link.isLocked || link.lockPin ? '#' : link.url}
                           onClick={(e) => {
-                            if (link.lockPin) {
+                            if (link.isLocked || link.lockPin) {
                               e.preventDefault();
                               setPinGateLink(link);
                               return;
                             }
                             handleLinkClick(link);
                           }}
-                          target={link.lockPin || /^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
+                          target={link.isLocked || link.lockPin || /^(mailto:|tel:)/.test(link.url) ? '_self' : '_blank'}
                           rel="noopener noreferrer"
                           className={`block w-full px-3.5 py-4 transition-transform duration-200 flex items-center justify-between group overflow-hidden relative transform-gpu ${getButtonStyleClasses(profile.theme.buttonStyle)}`}
                           style={{ backgroundColor: profile.theme.buttonColor, color: profile.theme.buttonTextColor }}
@@ -2186,7 +2225,7 @@ export default function App() {
                                 <p className="text-[11.5px] opacity-80 mt-1 whitespace-pre-wrap leading-tight text-left break-words">{link.description}</p>
                               )}
                             </div>
-                            {link.lockPin ? (
+                            {link.isLocked || link.lockPin ? (
                               <Lock size={14} className="opacity-65 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" aria-hidden="true" />
                             ) : (
                               <ExternalLink size={14} className="opacity-40 group-hover:opacity-100 transition-opacity relative z-10 shrink-0 ml-auto" aria-hidden="true" />
@@ -2235,13 +2274,13 @@ export default function App() {
 
             <PinGateModal
               isOpen={Boolean(pinGateLink)}
+              username={profile.username}
+              linkId={pinGateLink?.id || ''}
               linkTitle={pinGateLink?.title || ''}
-              expectedPin={pinGateLink?.lockPin || ''}
               onClose={() => setPinGateLink(null)}
-              onUnlock={() => {
-                if (!pinGateLink) return;
-                handleLinkClick(pinGateLink);
-                window.open(pinGateLink.url, '_blank', 'noopener,noreferrer');
+              onUnlock={(unlockedUrl) => {
+                if (!unlockedUrl) return;
+                window.open(unlockedUrl, '_blank', 'noopener,noreferrer');
               }}
             />
 
@@ -2470,7 +2509,7 @@ export default function App() {
             <div className="hidden md:flex items-center gap-2">
               <Avatar className="border border-border">
                 <AvatarImage src={user.photoURL || ''} alt={user.displayName || ''} />
-                <AvatarFallback>{(user.displayName || profile.name || 'U')[0]}</AvatarFallback>
+                <AvatarFallback>{(user.displayName || profile.displayName || 'U')[0]}</AvatarFallback>
               </Avatar>
               <Button
                 type="button"
@@ -2548,11 +2587,11 @@ export default function App() {
                       <div className="flex items-center gap-2.5 mb-2">
                         <Avatar className="h-9 w-9 border border-border">
                           <AvatarImage src={user.photoURL || ''} alt={user.displayName || ''} />
-                          <AvatarFallback>{(user.displayName || profile.name || 'U')[0]}</AvatarFallback>
+                          <AvatarFallback>{(user.displayName || profile.displayName || 'U')[0]}</AvatarFallback>
                         </Avatar>
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold text-foreground truncate">
-                            {user.displayName || profile.name || 'Creator'}
+                            {user.displayName || profile.displayName || 'Creator'}
                           </p>
                           <p className="text-[11px] text-muted-foreground truncate">
                             @{profile.username || 'username'}
