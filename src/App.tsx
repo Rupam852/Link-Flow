@@ -65,6 +65,7 @@ import {
 import { auth, googleProvider, signInWithPopup, signInWithRedirect, signOut, onAuthStateChanged, getRedirectResult } from './firebase';
 import type { User as FirebaseUser } from 'firebase/auth';
 import LandingPage from './components/LandingPage';
+import LegalPage from './components/LegalPage';
 import BackgroundCropModal from './components/BackgroundCropModal';
 import QRCodeModal from './components/QRCodeModal';
 import BioGeneratorModal from './components/BioGeneratorModal';
@@ -813,7 +814,7 @@ const preloadImage = (url?: string): Promise<void> => {
 const checkIsPublicPath = () => {
   if (typeof window === 'undefined') return false;
   const parts = window.location.pathname.split('/').filter(Boolean);
-  return parts.length === 1 && !['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html'].includes(parts[0]);
+  return parts.length === 1 && !['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html', 'privacy', 'terms'].includes(parts[0].toLowerCase());
 };
 
 export default function App() {
@@ -1876,6 +1877,14 @@ export default function App() {
   };
 
 
+
+  const cleanPath = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '').toLowerCase() : '';
+  if (cleanPath === '/privacy') {
+    return <LegalPage type="privacy" />;
+  }
+  if (cleanPath === '/terms') {
+    return <LegalPage type="terms" />;
+  }
 
   if (view === 'public') {
     return (

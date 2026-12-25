@@ -42,7 +42,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const parts = window.location.pathname.split('/').filter(Boolean);
-    const isPublicProfile = parts.length === 1 && !['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html'].includes(parts[0]);
+    const isPublicProfile = parts.length === 1 && !['api', 'admin', 'assets', 'static', 'edit', 'preview', 'index.html', 'privacy', 'terms'].includes(parts[0]);
 
     if (!isPublicProfile) {
       document.body.style.backgroundColor = themeMode === 'dark' ? '#090d16' : '#f8fafc';

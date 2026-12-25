@@ -913,21 +913,19 @@ export default function LandingPage({ onLogin, loginError, clearLoginError }: La
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-xs font-medium text-muted-foreground">
               <span>&copy; {new Date().getFullYear()} LinkFlow. All rights reserved.</span>
               <span className="opacity-40">•</span>
-              <button
-                type="button"
-                onClick={() => setLegalModal('terms')}
+              <a
+                href="/terms"
                 className="hover:text-foreground transition-colors underline-offset-4 hover:underline"
               >
                 Terms &amp; Conditions
-              </button>
+              </a>
               <span className="opacity-40">•</span>
-              <button
-                type="button"
-                onClick={() => setLegalModal('privacy')}
+              <a
+                href="/privacy"
                 className="hover:text-foreground transition-colors underline-offset-4 hover:underline"
               >
                 Privacy Policy
-              </button>
+              </a>
             </div>
             <p className="text-xs font-medium text-muted-foreground">
               Support:{' '}

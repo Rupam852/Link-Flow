@@ -273,7 +273,7 @@ function escapeHtml(str: string): string {
 
 async function renderOgHtml(rawUsername: string, req: express.Request, res: express.Response) {
   const username = rawUsername.toLowerCase();
-  const reserved = ["api", "admin", "assets", "static", "edit", "preview", "index.html"];
+  const reserved = ["api", "admin", "assets", "static", "edit", "preview", "index.html", "privacy", "terms"];
   if (!username || reserved.includes(username)) {
     return res.status(404).send("Not Found");
   }
