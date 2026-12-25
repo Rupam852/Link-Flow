@@ -2,6 +2,10 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/__/auth/(.*)",
+      "destination": "https://fiem-484607.firebaseapp.com/__/auth/$1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index.ts"
     },
