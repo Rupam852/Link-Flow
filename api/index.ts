@@ -574,11 +574,15 @@ async function verifyFirebaseToken(req: any, expectedUid: string): Promise<{ isV
     }
     
     // 4. Verify audience and issuer to ensure the token belongs to our project
-    if (payload.aud !== "fiem-484607") {
-      return { isValid: false, reason: `Audience mismatch: expected 'fiem-484607' but got '${payload.aud}'` };
+    const firebaseProjectId = process.env.VITE_FIREBASE_PROJECT_ID;
+    if (!firebaseProjectId) {
+      return { isValid: false, reason: "Server misconfiguration: VITE_FIREBASE_PROJECT_ID is not set" };
     }
-    if (payload.iss !== "https://securetoken.google.com/fiem-484607") {
-      return { isValid: false, reason: `Issuer mismatch: expected issuer for 'fiem-484607' but got '${payload.iss}'` };
+    if (payload.aud !== firebaseProjectId) {
+      return { isValid: false, reason: `Audience mismatch: expected '${firebaseProjectId}' but got '${payload.aud}'` };
+    }
+    if (payload.iss !== `https://securetoken.google.com/${firebaseProjectId}`) {
+      return { isValid: false, reason: `Issuer mismatch: expected issuer for '${firebaseProjectId}' but got '${payload.iss}'` };
     }
 
     // 5. Verify expiration
