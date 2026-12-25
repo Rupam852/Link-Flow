@@ -4808,8 +4808,8 @@ export default function App() {
           setShowCropModal(false);
           setRawCropImage(null);
         }}
-        cloudName={import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'dg41yztls'}
-        uploadPreset={import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || 'linkflow_avatars'}
+        cloudName={import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || ''}
+        uploadPreset={import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || ''}
         oldImageUrl={profile.theme.backgroundImageUrl}
       />
 

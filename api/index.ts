@@ -865,7 +865,7 @@ app.post("/api/cloudinary/delete", cloudinaryDeleteLimiter, async (req, res) => 
     }
 
     // Extract public_id from Cloudinary URL
-    // Example URL: https://res.cloudinary.com/dg41yztls/image/upload/v1234567890/abcdef123.jpg
+    // Example URL: https://res.cloudinary.com/<cloud_name>/image/upload/v1234567890/abcdef123.jpg
     const urlParts = imageUrl.split("/upload/");
     if (urlParts.length < 2) {
       return res.status(400).json({ error: "Invalid Cloudinary URL format" });

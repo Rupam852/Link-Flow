@@ -20,21 +20,7 @@ async function cleanDatabase() {
     process.exit(1);
   }
 
-  // Extract credentials from the SRV URI since Windows DNS blocks SRV lookups
-  // We use the resolved shard hostnames directly instead
-  const credMatch = MONGODB_URI.match(/mongodb\+srv:\/\/([^@]+)@/);
-  const credentials = credMatch ? credMatch[1] : null;
-  const dbMatch = MONGODB_URI.match(/\.mongodb\.net\/(.+?)(\?|$)/);
-  const dbName = dbMatch ? dbMatch[1] : '';
-  const appMatch = MONGODB_URI.match(/appName=([^&]+)/);
-  const appName = appMatch ? appMatch[1] : '';
-
-  // Direct replicaSet URI using resolved shard hostnames (bypasses SRV DNS)
-  const directUri = credentials
-    ? `mongodb://${credentials}@ac-nhkb43n-shard-00-00.yp8pge5.mongodb.net:27017,ac-nhkb43n-shard-00-01.yp8pge5.mongodb.net:27017,ac-nhkb43n-shard-00-02.yp8pge5.mongodb.net:27017/?ssl=true&replicaSet=atlas-yvz8gf-shard-0&authSource=admin&retryWrites=true`
-    : MONGODB_URI;
-
-  console.log("📡 Using direct shard connection to bypass Windows DNS SRV issue...");
+  const directUri = process.env.MONGODB_DIRECT_URI || MONGODB_URI;
 
   try {
     console.log("⏳ Connecting to MongoDB...");
